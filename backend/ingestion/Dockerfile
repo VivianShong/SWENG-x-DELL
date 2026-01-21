@@ -11,5 +11,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY common/ ./common/
 COPY ingestion/ ./ingestion/
 
-# Run the consumer
-CMD ["python", "ingestion/consumer.py"]
+# TODO: Add your ingestion entry point
+# CMD ["python", "ingestion/consumer.py"]

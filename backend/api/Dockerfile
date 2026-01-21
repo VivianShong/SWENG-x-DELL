@@ -14,5 +14,5 @@ COPY api/ ./api/
 # Expose API port
 EXPOSE 8000
 
-# Run the API server
-CMD ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# TODO: Add your API entry point
+# CMD ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
