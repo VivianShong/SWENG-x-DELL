@@ -38,7 +38,8 @@ backend/
 
 - Docker & Docker Compose
 
-## Docker Setup
+
+## Backend Setup
 
 ### Start All Services
 
@@ -116,6 +117,8 @@ docker-compose down -v
 ```
 
 ## Configuration
+
+In the root of the folder `/backend`, create a new file called `.env` and copy the content from `.env.example`.
 
 Edit `.env` to customize:
 
