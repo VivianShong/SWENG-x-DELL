@@ -1,16 +1,12 @@
 
-//get the button from the html code
+console.log("app.js loaded");
 
 const button = document.getElementById("generateTraffic");
 
 
-//mock event data (from events pdf)
-// the data
-
 const mockEvents = [
-
-{
-  persona: "Gamer",
+  {
+    persona: "Gamer",
     event_time: "2024-01-22T08:30:00Z",
     event_type: "view",
     user_id: 1001,
@@ -19,14 +15,11 @@ const mockEvents = [
       category: "computers.components",
       brand: "Nvidia",
       price: 899
-
-} ,
-
-interaction: {
+    },
+    interaction: {
       type: "page_load"
     }
   },
-
   {
     persona: "Student",
     event_time: "2024-01-22T09:17:00Z",
@@ -43,8 +36,7 @@ interaction: {
       target: "add_to_cart"
     }
   },
-
-{
+  {
     persona: "Driver (Rage Clicker)",
     event_time: "2024-01-22T10:00:16Z",
     event_type: "interaction",
@@ -60,7 +52,6 @@ interaction: {
       clicks_detected: 6
     }
   },
-
   {
     persona: "Window Shopper",
     event_time: "2024-01-22T11:04:00Z",
@@ -72,13 +63,11 @@ interaction: {
       brand: "GardenPro",
       price: 45
     },
-
     interaction: {
       type: "click",
       target: "add_to_cart"
     }
   },
-
   {
     persona: "Whale (Rich User)",
     event_time: "2024-01-22T12:00:20Z",
@@ -96,16 +85,14 @@ interaction: {
   }
 ];
 
+if (button) {
+  button.addEventListener("click", () => {
+    console.log("Generating mock traffic data...");
 
-//click event
+    mockEvents.forEach((event, index) => {
+      console.log("Event " + (index + 1) + ":", event);
+    });
 
-button.addEventListener("click", () => {
-  console.clear();
-  console.log("🚦 Generating Mock Traffic Data...\n");
-
-  mockEvents.forEach((event, index) => {
-    console.log(`Event ${index + 1}:`, event);
+    console.log("Mock data generation complete.");
   });
-
-  console.log("\n✅ Mock data generation complete.");
-});
+}
