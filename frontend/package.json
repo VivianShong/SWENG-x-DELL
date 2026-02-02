@@ -19,7 +19,11 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
+<<<<<<< HEAD
+    "eslint-config-next": "16.1.6",
+=======
     "eslint-config-next": "16.1.5",
+>>>>>>> 21f3fd42be0506904d6c66fab6eeb7831a6e6850
     "tailwindcss": "^4",
     "typescript": "^5"
   }
