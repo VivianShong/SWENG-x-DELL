@@ -36,7 +36,7 @@ export default function Home() {
                 type="search"
                 name="search"
                 className="search-field"
-                placeholder="Enter your product name..."
+                placeholder="Enter your producct name..."
               />
 
               <button className="search-btn">
