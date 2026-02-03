@@ -1,4 +1,19 @@
+'use client'
+
+import { useEffect, useState } from "react";
+
 export default function Home() {
+    const [products, setProducts] = useState([]);
+    
+      useEffect(() => {
+        (async function () {
+          const res = await fetch("/data/items.json");
+          const data = await res.json();
+          setProducts(data);
+          console.log(data);
+        })();
+    
+      }, []);
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -57,32 +72,32 @@ export default function Home() {
                 <h2 className="title">New Products</h2>
 
                 <div className="product-grid">
-                  <div className="showcase">
+                { products.map((item, key) => (
+                  <div className="showcase" key={key}>
                     <div className="showcase-banner">
                       <img
-                        src="/assets/images/products/shorts-1.jpg"
-                        alt="Better Basics French Terry Sweatshorts"
+                        src={item["imageSrc"]}
+                        alt={item["name"]}
                         className="product-img default"
                         width={300}
                       />
                       <img
-                        src="/assets/images/products/shorts-2.jpg"
-                        alt="Better Basics French Terry Sweatshorts"
+                        src={item["imageSrc"]}
+                        alt={item["name"]}
                         className="product-img hover"
                         width={300}
                       />
 
-                      <p className="showcase-badge angle black">sale</p>
                     </div>
 
                     <div className="showcase-content">
-                      <a href="#" className="showcase-category">
-                        shorts
+                      <a href={"viewProduct?id="+item["id"]} className="showcase-category">
+                        Product
                       </a>
 
                       <h3>
-                        <a href="#" className="showcase-title">
-                          Better Basics French Terry Sweatshorts
+                        <a href={"viewProduct?id="+item["id"]} className="showcase-title">
+                          {item["name"]}
                         </a>
                       </h3>
 
@@ -95,11 +110,11 @@ export default function Home() {
                       </div>
 
                       <div className="price-box">
-                        <p className="price">$78.00</p>
-                        <del>$85.00</del>
+                        <p className="price">{item["price"]}</p>
                       </div>
                     </div>
-                  </div>
+                  </div>))
+                }
                 </div>
               </div>
             </div>

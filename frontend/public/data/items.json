@@ -39,7 +39,7 @@
     "name": "Precision 5860 Tower Workstation",
     "description": "Powerful workstation engineered for demanding workloads such as 3D rendering, data science, and engineering simulations.",
     "price": 2899.99,
-    "imageSrc": ""
+    "imageSrc": "/laptop.png"
   },
   {
     "id": 7,
