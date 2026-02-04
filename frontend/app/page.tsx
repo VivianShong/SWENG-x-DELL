@@ -40,22 +40,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline"></ion-icon>
+                <ion-icon name="search-outline" suppressHydrationWarning></ion-icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline"></ion-icon>
+                <ion-icon name="person-outline" suppressHydrationWarning></ion-icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline"></ion-icon>
+                <ion-icon name="heart-outline" suppressHydrationWarning></ion-icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline"></ion-icon>
+                <ion-icon name="bag-handle-outline" suppressHydrationWarning></ion-icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -102,11 +102,11 @@ export default function Home() {
                       </h3>
 
                       <div className="showcase-rating">
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star-outline"></ion-icon>
-                        <ion-icon name="star-outline"></ion-icon>
+                        <ion-icon name="star" suppressHydrationWarning></ion-icon>
+                        <ion-icon name="star" suppressHydrationWarning></ion-icon>
+                        <ion-icon name="star" suppressHydrationWarning></ion-icon>
+                        <ion-icon name="star-outline" suppressHydrationWarning></ion-icon>
+                        <ion-icon name="star-outline" suppressHydrationWarning></ion-icon>
                       </div>
 
                       <div className="price-box">
