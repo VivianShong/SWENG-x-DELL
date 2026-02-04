@@ -19,20 +19,6 @@ docker-compose ps
 
 All services should show "healthy" or "running".
 
-### Redis Health
-
-```bash
-docker exec -it context-engine-redis redis-cli ping
-# Expected: PONG
-```
-
-### Redpanda Health
-
-```bash
-docker exec -it context-engine-redpanda rpk cluster health
-# Expected: Healthy: true
-```
-
 ### List Kafka Topics
 
 ```bash
@@ -46,10 +32,8 @@ docker exec -it context-engine-redpanda rpk topic list
 docker-compose logs -f
 
 # Specific service
-docker-compose logs -f redis
-docker-compose logs -f redpanda
 docker-compose logs -f api
-docker-compose logs -f ingestion
+docker-compose logs -f kafka
 
 # Filter for errors
 docker-compose logs | grep -i error
@@ -69,14 +53,6 @@ docker-compose down -v
 ## Troubleshooting
 
 **Services won't start?**
-- Check ports are free: `lsof -i :8000,6379,19092`
+- Check ports are free: `lsof -i :8000,9092,9093`
 - Remove old containers: `docker-compose down -v`
 - Rebuild: `docker-compose up -d --build`
-
-**Redis not responding?**
-- Check logs: `docker-compose logs redis`
-- Verify container is running: `docker ps | grep redis`
-
-**Redpanda issues?**
-- Check logs: `docker-compose logs redpanda`
-- Wait longer for startup (Redpanda can take 30+ seconds)

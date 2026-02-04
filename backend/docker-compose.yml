@@ -1,18 +1,32 @@
 services:
+
   # --- INFRASTRUCTURE ---
 
-  # TODO, Add contained for database
+  # TODO, Add container for database after a database is selected
+
+  redis:
+    image: redis:latest
+    hostname: redis
+    container_name: redis
+    ports:
+      - "9082:9082"
+      - "9083:9093"
+    command: redis-server --save 20 1 --loglevel warning --requirepass yourpassword
+    volumes:
+      - cache:/data
+
+    
 
   kafka:
     image: confluentinc/cp-kafka:7.8.0
-    hostname: kafka-service
-    container_name: context-engine-kafka
+    hostname: kafka
+    container_name: kafka
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: "broker,controller"
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
-      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092"
+      KAFKA_LISTENERS: "PLAINTEXT://kafka:9092,CONTROLLER://kafka:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
       KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
       KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
@@ -37,32 +51,21 @@ services:
     restart: unless-stopped
 
   # --- SERVICES ---
-
-# api:
-#   build:
-#     context: .
-#     dockerfile: api/Dockerfile
-#   container_name: context-engine-api
-#   ports:
-#     - "8000:8000"
-#   env_file:
-#     - .env
-#   environment:
-#     # Explicitly tell Python where to find the services
-#     - REDIS_HOST=redis
-#     - REDIS_PORT=6379
-#     - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-#   depends_on:
-#     redis:
-#       condition: service_healthy
-#     kafka:
-#       condition: service_healthy
-#   volumes:
-#     - ./api:/app/api
-#     - ./common:/app/common
-#   networks:
-#     - context-engine-network
-#   restart: unless-stopped
+  api:
+    build: 
+      context: ./engine
+      dockerfile: Dockerfile
+    container_name: engine
+    hostname: engine
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:9092
+    volumes:
+      - ./engine:/engine
+    ports:
+      - "8000:8000"
+    networks:
+      - context-engine-network
+    command: sh -c "pip install -r python_requirements.txt && python main.py"
 
 # ingestion:
 #   build:
@@ -88,7 +91,8 @@ services:
 #   restart: unless-stopped
 
 volumes:
-#  redis_data:
+  cache:
+    driver: local
   kafka_data:
 
 networks:
