@@ -73,7 +73,7 @@ export default function Home() {
 
                 <div className="product-grid">
                 { products.map((item, key) => (
-                  <div className="showcase" key={key}>
+                  <div className="showcase" key={key} id={`${item["id"]}`}>
                     <div className="showcase-banner">
                       <img
                         src={item["imageSrc"]}
