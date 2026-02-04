@@ -1,5 +1,12 @@
 # Quick Start Guide
 
+# - Angelos
+## For deving 
+# Run docker compose up kafka
+# Run docker compose up api
+# on seperate terminals to be able to seperate print outputs for debugging
+# you may need to run on sudo privalages if on linux for some reason
+
 ## Start the System
 
 ```bash
