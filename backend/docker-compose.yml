@@ -2,8 +2,6 @@ services:
 
   # --- INFRASTRUCTURE ---
 
-  # TODO, Add container for database after a database is selected
-
   redis:
     image: redis:latest
     hostname: redis
