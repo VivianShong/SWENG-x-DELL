@@ -31,7 +31,7 @@ console.log("[Tracker] Loaded");
       user_session: sessionId,
       interaction: {
         type: "click",
-        target: target.id || target.className || target.tagName
+        target: target.id// || target.className || target.tagName
       }
     });
   });

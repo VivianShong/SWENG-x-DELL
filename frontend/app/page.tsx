@@ -74,43 +74,45 @@ export default function Home() {
                 <div className="product-grid">
                 { products.map((item, key) => (
                   <div className="showcase" key={key} id={`${item["id"]}`}>
-                    <div className="showcase-banner">
+                    <div className="showcase-banner" id={`${item["id"]}`}>
                       <img
                         src={item["imageSrc"]}
                         alt={item["name"]}
                         className="product-img default"
                         width={300}
+                        id={`${item["id"]}`}
                       />
                       <img
                         src={item["imageSrc"]}
                         alt={item["name"]}
                         className="product-img hover"
                         width={300}
+                        id={`${item["id"]}`}
                       />
 
                     </div>
 
-                    <div className="showcase-content">
-                      <a href={"viewProduct?id="+item["id"]} className="showcase-category">
+                    <div className="showcase-content" id={`${item["id"]}`}>
+                      <a href={"viewProduct?id="+item["id"]} className="showcase-category" id={`${item["id"]}`}>
                         Product
                       </a>
 
                       <h3>
-                        <a href={"viewProduct?id="+item["id"]} className="showcase-title">
+                        <a href={"viewProduct?id="+item["id"]} className="showcase-title" id={`${item["id"]}`}>
                           {item["name"]}
                         </a>
                       </h3>
 
-                      <div className="showcase-rating">
-                        <ion-icon name="star" suppressHydrationWarning></ion-icon>
-                        <ion-icon name="star" suppressHydrationWarning></ion-icon>
-                        <ion-icon name="star" suppressHydrationWarning></ion-icon>
-                        <ion-icon name="star-outline" suppressHydrationWarning></ion-icon>
-                        <ion-icon name="star-outline" suppressHydrationWarning></ion-icon>
+                      <div className="showcase-rating" id={`${item["id"]}`}>
+                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
+                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
+                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
+                        <ion-icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
+                        <ion-icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
                       </div>
 
-                      <div className="price-box">
-                        <p className="price">{item["price"]}</p>
+                      <div className="price-box" id={`${item["id"]}`}>
+                        <p className="price" id={`${item["id"]}`}>€{item["price"]}</p>
                       </div>
                     </div>
                   </div>))
