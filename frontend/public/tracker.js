@@ -5,8 +5,15 @@ console.log("[Tracker] Loaded");
   // Create or reuse a session ID
   let sessionId = localStorage.getItem("user_session");
   if (!sessionId) {
-    sessionId = Math.random().toString(36).substring(2);
+    sessionId = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
     localStorage.setItem("user_session", sessionId);
+  }
+
+  // Create or reuse a user ID
+  let userId = localStorage.getItem("user_id");
+  if (!userId) {
+    userId = Math.floor(Math.random() * 1000000000);
+    localStorage.setItem("user_id", userId);
   }
 
   function emitEvent(event) {
@@ -20,44 +27,60 @@ console.log("[Tracker] Loaded");
     // });
   }
 
-  // Capture button clicks (event delegation)
+  // Load products data
+  let productsData = [];
+  fetch("/data/items.json")
+    .then(res => res.json())
+    .then(data => {
+      productsData = data;
+
+      // Check if we're on a product page on load
+      const urlParams = new URLSearchParams(window.location.search);
+      const productId = urlParams.get("id");
+      if (productId) {
+        const product = productsData.find(p => p.id === parseInt(productId));
+        if (product) {
+          emitProductViewEvent(product);
+        }
+      }
+    });
+
+  // Emit product view event
+  function emitProductViewEvent(product) {
+    const event = {
+      event_time: new Date().toISOString(),
+      event_type: "view",
+      product_id: product.id,
+      category_code: product.category_code,
+      brand: product.brand,
+      price: product.price,
+      user_id: parseInt(userId),
+      user_session: sessionId
+    };
+    emitEvent(event);
+  }
+
+  // Capture product link clicks
   document.addEventListener("click", (e) => {
     const target = e.target;
     if (!target) return;
 
-    emitEvent({
-      event_time: new Date().toISOString(),
-      event_type: "button_press",
-      user_session: sessionId,
-      interaction: {
-        type: "click",
-        target: target.id || target.className || target.tagName
-      }
-    });
-  });
+    // Check if clicked element is a link or inside a link
+    const link = target.closest("a");
+    if (link && link.href) {
+      const url = new URL(link.href);
 
-  // Capture hover duration
-  document.addEventListener("mouseover", (e) => {
-    const target = e.target;
-    const startTime = Date.now();
-
-    function onMouseOut() {
-      const duration = Date.now() - startTime;
-
-      emitEvent({
-        event_time: new Date().toISOString(),
-        event_type: "interaction",
-        user_session: sessionId,
-        interaction: {
-          type: "mouse_hover",
-          target: target.tagName,
-          duration_ms: duration
+      // Check if it's a product view link
+      if (url.pathname.includes("viewProduct")) {
+        const productId = url.searchParams.get("id");
+        if (productId && productsData.length > 0) {
+          const product = productsData.find(p => p.id === parseInt(productId));
+          if (product) {
+            emitProductViewEvent(product);
+          }
         }
-      });
-
-      target.removeEventListener("mouseout", onMouseOut);
+      }
     }
-
-    target.addEventListener("mouseout", onMouseOut);
   });
+
 })();

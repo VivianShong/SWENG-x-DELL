@@ -4,69 +4,99 @@
     "name": "Inspiron 15 Laptop",
     "description": "15.6-inch laptop designed for everyday productivity, featuring a Full HD display, solid performance, and a lightweight design ideal for students and home users.",
     "price": 699.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013555631882655,
+    "category_code": "electronics.laptop",
+    "brand": "dell"
   },
   {
     "id": 2,
     "name": "XPS 13 Plus",
     "description": "Premium ultrabook with a sleek aluminum chassis, edge-to-edge display, and high-performance components for professionals on the go.",
     "price": 1299.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013555631882655,
+    "category_code": "electronics.laptop",
+    "brand": "dell"
   },
   {
     "id": 3,
     "name": "Alienware Aurora R16 Desktop",
     "description": "High-performance gaming desktop built for immersive gameplay, featuring advanced cooling and support for powerful graphics cards.",
     "price": 2199.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013553559896355,
+    "category_code": "electronics.desktop",
+    "brand": "alienware"
   },
   {
     "id": 4,
     "name": "Latitude 7440 Business Laptop",
     "description": "Secure and reliable business-class laptop with enterprise-grade features, long battery life, and a compact 14-inch form factor.",
     "price": 1499.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013555631882655,
+    "category_code": "electronics.laptop",
+    "brand": "dell"
   },
   {
     "id": 5,
     "name": "UltraSharp 27 4K Monitor",
     "description": "27-inch 4K UHD monitor with exceptional color accuracy and sharp detail, ideal for designers, developers, and content creators.",
     "price": 579.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013558920217191,
+    "category_code": "electronics.monitor",
+    "brand": "dell"
   },
   {
     "id": 6,
     "name": "Precision 5860 Tower Workstation",
     "description": "Powerful workstation engineered for demanding workloads such as 3D rendering, data science, and engineering simulations.",
     "price": 2899.99,
-    "imageSrc": ""
+    "imageSrc": "",
+    "category_id": 2053013553559896356,
+    "category_code": "electronics.workstation",
+    "brand": "dell"
   },
   {
     "id": 7,
     "name": "Dell Pro Wireless Keyboard and Mouse",
     "description": "Comfortable and reliable wireless keyboard and mouse combo designed for productivity in both home and office environments.",
     "price": 99.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013565480109009,
+    "category_code": "electronics.accessories",
+    "brand": "dell"
   },
   {
     "id": 8,
     "name": "WD19S USB-C Docking Station",
     "description": "Versatile docking station that expands connectivity with multiple display outputs, USB ports, and power delivery via USB-C.",
     "price": 229.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013565480109009,
+    "category_code": "electronics.accessories",
+    "brand": "dell"
   },
   {
     "id": 9,
     "name": "Alienware 34 Curved QD-OLED Monitor",
     "description": "Ultra-wide curved gaming monitor with QD-OLED technology, delivering vivid colors, deep blacks, and a high refresh rate.",
     "price": 1199.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013558920217191,
+    "category_code": "electronics.monitor",
+    "brand": "alienware"
   },
   {
     "id": 10,
     "name": "PowerEdge T350 Server",
     "description": "Entry-level tower server designed for small businesses, offering reliability and scalability for file sharing, backups, and applications.",
     "price": 1899.99,
-    "imageSrc": "/laptop.png"
+    "imageSrc": "/laptop.png",
+    "category_id": 2053013553559896357,
+    "category_code": "electronics.server",
+    "brand": "dell"
   }
 ]
