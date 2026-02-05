@@ -52,6 +52,10 @@ console.log("[Tracker] Loaded");
       event_type: "view",
       product_id: product.id,
       category_code: product.category_code,
+      product_details: {
+        name: product.name,
+        description: product.description
+      },
       brand: product.brand,
       price: product.price,
       user_id: parseInt(userId),

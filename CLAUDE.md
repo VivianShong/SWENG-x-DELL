@@ -148,6 +148,48 @@ frontend/
 - Dark mode support with Tailwind
 - TypeScript path alias: `@/*` maps to root
 
+### Event Tracking
+
+The frontend uses `public/tracker.js` to capture user events. Events are automatically tracked for:
+- Product page views (when landing on a product page)
+- Product link clicks (when clicking from homepage to product page)
+
+**Event JSON Schema:**
+
+```json
+{
+  "event_time": "2026-02-05T13:36:47.736Z",
+  "event_type": "view",
+  "product_id": 4,
+  "category_code": "electronics.laptop",
+  "product_details": {
+    "name": "Latitude 7440 Business Laptop",
+    "description": "Secure and reliable business-class laptop with enterprise-grade features, long battery life, and a compact 14-inch form factor."
+  },
+  "brand": "dell",
+  "price": 1499.99,
+  "user_id": 637798632,
+  "user_session": "rwzpzcgkxms"
+}
+```
+
+**Field Descriptions:**
+- `event_time` (string, ISO 8601): Timestamp when event occurred
+- `event_type` (string): Type of event - currently "view" for product views
+- `product_id` (number): Unique product identifier from items.json
+- `category_code` (string): Hierarchical category (e.g., "electronics.laptop", "electronics.monitor")
+- `product_details` (object): Product information
+  - `name` (string): Product name
+  - `description` (string): Full product description
+- `brand` (string): Product brand (e.g., "dell", "alienware")
+- `price` (number): Product price in euros
+- `user_id` (number): Persistent user identifier (stored in localStorage)
+- `user_session` (string): Session identifier (stored in localStorage)
+
+**User Identity:**
+- `user_id`: Random 9-digit number, persists across sessions
+- `user_session`: Random alphanumeric string, persists across page loads
+
 ### Service Communication
 
 - **Frontend**: Runs on port 3000 (Next.js dev server)
