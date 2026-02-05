@@ -1,111 +1,76 @@
 services:
+
   # --- INFRASTRUCTURE ---
 
   redis:
-    image: redis:7-alpine
-    container_name: context-engine-redis
+    image: redis:latest
+    hostname: redis
+    container_name: redis
     ports:
-      - "6379:6379"
+      - "9082:9082"
+      - "9083:9093"
+    command: redis-server --save 20 1 --loglevel warning --requirepass yourpassword
     volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    networks:
-      - context-engine-network
+      - cache:/data
 
-  redpanda:
-    image: redpandadata/redpanda:v24.1.1
-    container_name: context-engine-redpanda
-    command:
-      - redpanda
-      - start
-      # LISTENER SETUP:
-      # 1. Internal (Docker): Listens on 9092, Advertises 'redpanda:9092'
-      # 2. External (Mac): Listens on 19092, Advertises 'localhost:19092'
-      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
-      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:18082
-      - --advertise-pandaproxy-addr internal://redpanda:8082,external://localhost:18082
-      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
-      - --rpc-addr redpanda:33145
-      - --advertise-rpc-addr redpanda:33145
-      - --mode dev-container
-      - --smp 1
-      - --default-log-level=info
+    
+
+  kafka:
+    image: confluentinc/cp-kafka:7.8.0
+    hostname: kafka
+    container_name: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_LISTENERS: "PLAINTEXT://kafka:9092,CONTROLLER://kafka:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: 1
     ports:
-      - "19092:19092" 
-      - "18081:18081"
-      - "18082:18082"
- 
+      - "9092:9092"
+      - "9093:9093"
     volumes:
-      - redpanda_data:/var/lib/redpanda/data
+      - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
-      interval: 15s
-      timeout: 3s
-      retries: 5
-      start_period: 30s
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
     networks:
       - context-engine-network
+    restart: unless-stopped
 
   # --- SERVICES ---
-
   api:
-    build:
-      context: .
-      dockerfile: api/Dockerfile
-    container_name: context-engine-api
+    build: 
+      context: ./engine
+      dockerfile: Dockerfile
+    container_name: engine
+    hostname: engine
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:9092
+    volumes:
+      - ./engine:/engine
     ports:
       - "8000:8000"
-    env_file:
-      - .env
-    environment:
-      # Explicitly tell Python where to find the services
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
-    depends_on:
-      redis:
-        condition: service_healthy
-      redpanda:
-        condition: service_healthy
-    volumes:
-      - ./api:/app/api
-      - ./common:/app/common
     networks:
       - context-engine-network
-    restart: unless-stopped
-
-  ingestion:
-    build:
-      context: .
-      dockerfile: ingestion/Dockerfile
-    container_name: context-engine-ingestion
-    env_file:
-      - .env
-    environment:
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
-    depends_on:
-      redis:
-        condition: service_healthy
-      redpanda:
-        condition: service_healthy
-    volumes:
-      - ./ingestion:/app/ingestion
-      - ./common:/app/common
-    networks:
-      - context-engine-network
-    restart: unless-stopped
+    command: sh -c "pip install -r python_requirements.txt && python main.py"
 
 volumes:
-  redis_data:
-  redpanda_data:
+  cache:
+    driver: local
+  kafka_data:
 
 networks:
   context-engine-network:
     driver: bridge
+
