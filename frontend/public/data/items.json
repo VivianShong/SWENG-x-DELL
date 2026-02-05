@@ -54,10 +54,11 @@
     "name": "Precision 5860 Tower Workstation",
     "description": "Powerful workstation engineered for demanding workloads such as 3D rendering, data science, and engineering simulations.",
     "price": 2899.99,
-    "imageSrc": "",
+    "imageSrc": "/laptop.png",
     "category_id": 2053013553559896356,
     "category_code": "electronics.workstation",
     "brand": "dell"
+    
   },
   {
     "id": 7,

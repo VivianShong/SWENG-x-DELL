@@ -77,12 +77,40 @@ console.log("[Tracker] Loaded");
       // Check if it's a product view link
       if (url.pathname.includes("viewProduct")) {
         const productId = url.searchParams.get("id");
+
+        // Emit click event with product context
+        emitEvent({
+          event_time: new Date().toISOString(),
+          event_type: "button_press",
+          user_session: sessionId,
+          user_id: parseInt(userId),
+          interaction: {
+            type: "click",
+            target: target.id || target.className || target.tagName,
+            product_id: productId ? parseInt(productId) : null
+          }
+        });
+
+        // Emit product view event
         if (productId && productsData.length > 0) {
           const product = productsData.find(p => p.id === parseInt(productId));
           if (product) {
             emitProductViewEvent(product);
           }
         }
+      } else {
+        // Track non-product link clicks
+        emitEvent({
+          event_time: new Date().toISOString(),
+          event_type: "button_press",
+          user_session: sessionId,
+          user_id: parseInt(userId),
+          interaction: {
+            type: "click",
+            target: target.id || target.className || target.tagName,
+            url: url.pathname
+          }
+        });
       }
     }
   });
