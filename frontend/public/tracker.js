@@ -61,6 +61,7 @@ console.log("[Tracker] Loaded");
       user_id: parseInt(userId),
       user_session: sessionId
     };
+    sendEventToIngest(event);
     emitEvent(event);
   }
 
@@ -116,3 +117,14 @@ console.log("[Tracker] Loaded");
   });
 
 })();
+
+function sendEventToIngest(event) {
+  console.log("sending kafka event");
+  fetch("http://localhost:8010/events", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(event)
+  }).catch(err => {
+    console.error("[Ingest Error]", err);
+  });
+}

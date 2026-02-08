@@ -3,7 +3,7 @@ import uvicorn
 
 app = FastAPI()
 
-print("hello world")
+#print("hello world")
 
 @app.get("/")
 async def root():
