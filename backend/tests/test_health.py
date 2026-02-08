@@ -54,14 +54,18 @@ class TestServiceHealth:
 
     def test_redis_health(self):
         """Test Redis is responding to ping."""
-        client = redis.Redis(host="localhost", port=6379, decode_responses=True)
+        host = os.getenv("REDIS_HOST")
+        password = os.getenv("REDIS_PASSWORD")
+        client = redis.Redis(host=host, password=password, port=6379, decode_responses=True)
         response = client.ping()
         assert response is True, "Redis should respond with PONG"
         client.close()
 
     def test_redis_read_write(self):
         """Test Redis can store and retrieve data."""
-        client = redis.Redis(host="localhost", port=6379, decode_responses=True)
+        host = os.getenv("REDIS_HOST")
+        password = os.getenv("REDIS_PASSWORD")
+        client = redis.Redis(host=host, password=password, port=6379, decode_responses=True)
 
         # Write
         client.set("test_key", "test_value")
