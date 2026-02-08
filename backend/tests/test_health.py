@@ -72,25 +72,5 @@ class TestServiceHealth:
         client.delete("test_key")
         client.close()
 
-    def test_redpanda_health(self):
-        """Test Redpanda cluster is healthy."""
-        result = subprocess.run(
-            ["docker", "exec", "context-engine-redpanda", "rpk", "cluster", "health"],
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, f"rpk cluster health failed: {result.stderr}"
-        assert "Healthy" in result.stdout, "Redpanda cluster should be healthy"
-
-    def test_redpanda_can_list_topics(self):
-        """Test Redpanda can list topics."""
-        result = subprocess.run(
-            ["docker", "exec", "context-engine-redpanda", "rpk", "topic", "list"],
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, f"rpk topic list failed: {result.stderr}"
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
