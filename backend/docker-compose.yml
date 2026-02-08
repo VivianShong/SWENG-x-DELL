@@ -55,9 +55,12 @@ services:
     environment:
       - REDIS_HOST=${REDIS_HOST}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-    command: python -m unittest discover tests
+      - PYTHONPATH=.
+    command: pytest
     depends_on:
       - redis
+      - kafka
+      - api
     volumes:
       - .:/app
 

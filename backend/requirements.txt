@@ -6,6 +6,7 @@ pydantic-settings==2.1.0    # Settings management from .env
 
 # --- Database & Messaging (The Infrastructure) ---
 kafka-python-ng==2.2.0      # Client for Kafka/Redpanda (Note: use -ng for newer python versions)
+
 redis==7.0.0                # Database for persona identification
 redis[hiredis]==7.0.0       # Increases speed of Redis
 # --- Utilities ---
