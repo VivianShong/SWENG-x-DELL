@@ -2,14 +2,14 @@ services:
 
   # --- INFRASTRUCTURE ---
 
+  # Redis is used for storing user personas
   redis:
     image: redis:latest
-    hostname: redis
+    hostname: ${REDIS_HOST}
     container_name: redis
     ports:
-      - "9082:9082"
-      - "9083:9093"
-    command: redis-server --save 20 1 --loglevel warning --requirepass yourpassword
+      - "6379:6379"
+    command: redis-server --save 20 1 --loglevel warning --requirepass "${REDIS_PASSWORD}" --port 6379
     volumes:
       - cache:/data
 
@@ -49,6 +49,21 @@ services:
     restart: unless-stopped
 
   # --- SERVICES ---
+
+  test-suite:
+    build: .
+    environment:
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - PYTHONPATH=.
+    command: pytest
+    depends_on:
+      - redis
+      - kafka
+      - api
+    volumes:
+      - .:/app
+
   api:
     build: 
       context: ./engine

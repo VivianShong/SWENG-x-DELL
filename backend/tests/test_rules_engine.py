@@ -7,7 +7,9 @@ from engine.rules_engine import (
     HighValueCustomerRule,
     GamerRule,
 )
-
+import redis
+import os
+import time
 
 class TestDellLoyalCustomerRule:
     """Tests for Dell Loyal Customer Rule: 80% of clicks on Dell products."""
@@ -575,3 +577,49 @@ class TestRulesEngine:
 
         personas = engine.identify_personas("session6")
         assert len(personas) == 0
+
+    def test_database_functionality(self):
+        """Should identify multiple personas when user matches multiple rules."""
+        engine = RulesEngine()
+        # User is both gamer and high value customer
+        events = [
+            {"user_session": "session7", "brand": "alienware", "price": 2199.99, "product_details": {"name": "test", "description": "gaming desktop"}},
+            {"user_session": "session7", "brand": "alienware", "price": 2899.99, "product_details": {"name": "test", "description": "gaming workstation"}},
+            {"user_session": "session7", "brand": "alienware", "price": 2199.99, "product_details": {"name": "test", "description": "gaming laptop"}},
+            {"user_session": "session7", "brand": "alienware", "price": 2899.99, "product_details": {"name": "test", "description": "gaming server"}},
+            {"user_session": "session7", "brand": "alienware", "price": 2199.99, "product_details": {"name": "test", "description": "gaming monitor"}},
+        ]
+
+        for event in events:
+            engine.add_event(event)
+
+        personas = engine.identify_personas("session7")
+        assert "gamer" in personas
+        assert "high value customer" in personas
+
+        host = os.getenv("REDIS_HOST", "localhost")
+        password = os.getenv("REDIS_PASSWORD")
+        redis_server = redis.Redis(host=host, password=password, port="6379", decode_responses=True)
+        successful_connection = False
+        for attempt in range(1, 6):
+                try:
+                    if redis_server.ping():
+                        successful_connection = True
+                        break
+                except Exception as e:
+                    print(f"Could not connect to Redis for reason {e} - Attempt {attempt}/5")
+                    time.sleep(1)
+        assert successful_connection
+
+        print(str(personas))
+        # Test insertion into database
+        redis_server.hset("testUser", mapping={"personas": str(personas)})
+        # Test fetching existent key from database
+        assert redis_server.hget("testUser", "personas") == str(personas)
+        # Test delete non-existent key from database
+        assert redis_server.hdel("non-existent-user", "personas") == 0
+        # Test deletion of existent key from database
+        assert redis_server.hdel("testUser", "personas") == 1
+        # Test fetching non-existent key
+        assert redis_server.hget("testUser", "personas") == None
+        redis_server.close()

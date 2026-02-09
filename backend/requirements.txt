@@ -1,0 +1,17 @@
+# --- Web API (The Waiter) ---
+fastapi==0.109.0
+uvicorn[standard]==0.27.0   # The server that runs FastAPI
+pydantic==2.5.3             # Data validation (Schema)
+pydantic-settings==2.1.0    # Settings management from .env
+
+# --- Database & Messaging (The Infrastructure) ---
+kafka-python-ng==2.2.0      # Client for Kafka/Redpanda (Note: use -ng for newer python versions)
+
+redis==7.0.0                # Database for persona identification
+redis[hiredis]==7.0.0       # Increases speed of Redis
+# --- Utilities ---
+requests==2.31.0            # Used by your Mock Script to send data
+
+# --- Dev/Testing ---
+faker==22.5.1               # Generates fake names/emails for mock script
+pytest==8.0.0               # For running real tests later
