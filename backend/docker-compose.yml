@@ -80,6 +80,29 @@ services:
       - context-engine-network
     command: sh -c "pip install -r python_requirements.txt && python main.py"
 
+  # --- INGESTION ---
+  ingest:
+    build: ./ingest
+    container_name: ingest
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:9092
+    ports:
+      - "8010:8000"
+    networks:
+      - context-engine-network
+
+  # --- ENGINE ---
+  engine:
+    build: ./engine
+    container_name: engine
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:9092
+    networks:
+      - context-engine-network
+    depends_on:
+      - kafka
+
+
 volumes:
   cache:
     driver: local
