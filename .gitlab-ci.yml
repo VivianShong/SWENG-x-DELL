@@ -1,0 +1,33 @@
+image: python:3.9
+
+stages:
+  - test
+
+backend_tests:
+  stage: test
+
+  services:
+    - name: redis:7
+      alias: redis
+
+  tags:
+    - docker
+
+  variables:
+    REDIS_HOST: redis
+
+  script:
+    - cd backend
+    - pip install -r requirements.txt
+    - python -m pytest --junitxml=report.xml tests/
+  
+  artifacts:
+    when: always
+    reports:
+      junit: backend/report.xml
+  
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+      changes:
+        - backend/**/*
+    - if: $CI_COMMIT_BRANCH == 'main'

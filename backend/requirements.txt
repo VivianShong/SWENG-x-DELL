@@ -5,11 +5,11 @@ pydantic==2.5.3             # Data validation (Schema)
 pydantic-settings==2.1.0    # Settings management from .env
 
 # --- Database & Messaging (The Infrastructure) ---
-redis==5.0.1                # Python client for Redis
 kafka-python-ng==2.2.0      # Client for Kafka/Redpanda (Note: use -ng for newer python versions)
 
+redis==7.0.0                # Database for persona identification
+redis[hiredis]==7.0.0       # Increases speed of Redis
 # --- Utilities ---
-python-dotenv==1.0.0        # To read .env files
 requests==2.31.0            # Used by your Mock Script to send data
 
 # --- Dev/Testing ---
