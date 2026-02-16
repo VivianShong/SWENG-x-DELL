@@ -66,17 +66,25 @@ except Exception as e:
 # Receives events from the frontend and forwards them to Kafka
 @app.post("/events")
 def ingest(event: Event):
+    import time
+    ingest_start = time.time()
+
     try:
         # Convert validated Event model into a plain dictionary
         event_dict = event.dict()
 
-        logging.info(f"Forwarding event to Kafka: {event_dict}")
+        logger.info(f"Forwarding event to Kafka: {event_dict}")
 
         # Send event to the Kafka topic
+        kafka_send_start = time.time()
         producer.send("user-events", event_dict)
 
         # Force send immediately (no buffering)
         producer.flush()
+        kafka_send_duration = (time.time() - kafka_send_start) * 1000
+
+        total_duration = (time.time() - ingest_start) * 1000
+        logger.info(f"Event ingested in {total_duration:.2f}ms (Kafka send: {kafka_send_duration:.2f}ms)")
 
         return {"status": "ok"}
 
@@ -89,25 +97,34 @@ def ingest(event: Event):
 @app.get("/personas/{user_session}")
 def get_personas(user_session: str):
     """Get identified personas for a user session."""
+    import time
+
     if not redis_client:
         raise HTTPException(status_code=503, detail="Redis connection not available")
 
     try:
+        # Measure Redis read latency
+        redis_start = time.time()
         personas_json = redis_client.hget(f"user:{user_session}", "personas")
+        redis_latency_ms = (time.time() - redis_start) * 1000
+
+        logger.info(f"Redis read latency: {redis_latency_ms:.2f}ms (session: {user_session})")
 
         if personas_json:
             personas = json.loads(personas_json)
             return {
                 "user_session": user_session,
                 "personas": personas,
-                "count": len(personas)
+                "count": len(personas),
+                "cache_latency_ms": round(redis_latency_ms, 2)
             }
         else:
             return {
                 "user_session": user_session,
                 "personas": [],
                 "count": 0,
-                "message": "No personas identified yet or session not found"
+                "message": "No personas identified yet or session not found",
+                "cache_latency_ms": round(redis_latency_ms, 2)
             }
     except Exception as e:
         logger.error(f"Error retrieving personas: {e}")

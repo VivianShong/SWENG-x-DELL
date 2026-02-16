@@ -86,6 +86,18 @@ def store_persona_in_redis(user_session: str, personas: set) -> None:
 def process_event(event: dict) -> None:
     """Process a single event through the rules engine."""
     try:
+        # Calculate end-to-end latency if event_time is present
+        event_time_str = event.get("event_time")
+        if event_time_str:
+            from datetime import datetime
+            try:
+                event_time = datetime.fromisoformat(event_time_str.replace('Z', '+00:00'))
+                process_time = datetime.now(event_time.tzinfo)
+                latency_ms = (process_time - event_time).total_seconds() * 1000
+                logger.info(f"Event latency: {latency_ms:.2f}ms (event created → engine processing)")
+            except Exception:
+                pass  # If timestamp parsing fails, continue without latency
+
         user_session = event.get("user_session")
         if not user_session:
             logger.warning("Event missing user_session, skipping")
@@ -111,9 +123,20 @@ def main():
     """Main consumer loop."""
     logger.info("Rules engine started - listening for events...")
 
+    event_count = 0
+    start_time = time.time()
+
     try:
         for message in consumer:
             event = message.value
+            event_count += 1
+
+            # Log every 10 events for throughput monitoring
+            if event_count % 10 == 0:
+                elapsed = time.time() - start_time
+                throughput = event_count / elapsed
+                logger.info(f"Throughput: {throughput:.2f} events/sec ({event_count} events processed)")
+
             logger.info(f"Received event: {event}")
             process_event(event)
 
