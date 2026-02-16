@@ -16,8 +16,12 @@ class Event(BaseModel):
     user_id: int
     user_session: str
     event_time: str
-    # Not all events are tied to a product
+    # Product-related fields (optional - not all events are product-related)
     product_id: Optional[int] = None
+    brand: Optional[str] = None
+    price: Optional[float] = None
+    category_code: Optional[str] = None
+    product_details: Optional[Dict[str, Any]] = None
     # Extra interaction details (e.g. click metadata)
     interaction: Optional[Dict[str, Any]] = None
 
