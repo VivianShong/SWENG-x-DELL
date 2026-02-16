@@ -134,32 +134,52 @@ def get_personas(user_session: str):
 # GET endpoint to retrieve full user summary with statistics
 @app.get("/summary/{user_session}")
 def get_summary(user_session: str):
-    """Get full user summary including personas and statistics.
+    """Get full user summary including personas and statistics from Redis."""
+    import time
 
-    Note: This returns stored personas from Redis. Statistics are computed
-    by the rules engine and would need to be stored separately to be available here.
-    """
     if not redis_client:
         raise HTTPException(status_code=503, detail="Redis connection not available")
 
     try:
-        personas_json = redis_client.hget(f"user:{user_session}", "personas")
+        redis_key = f"user:{user_session}"
 
-        if personas_json:
-            personas = json.loads(personas_json)
+        # Measure Redis read latency
+        redis_start = time.time()
 
-            # For now, return basic summary
-            # To include full statistics, the engine would need to store them in Redis
-            return {
-                "user_session": user_session,
-                "personas": personas,
-                "total_personas": len(personas)
-            }
-        else:
+        # Get all data for the session (personas, stats, user_id, last_updated)
+        data = redis_client.hgetall(redis_key)
+
+        redis_latency_ms = (time.time() - redis_start) * 1000
+        logger.info(f"Redis read latency (summary): {redis_latency_ms:.2f}ms (session: {user_session})")
+
+        if not data or "personas" not in data:
             raise HTTPException(
                 status_code=404,
-                detail=f"Session '{user_session}' not found or no personas identified yet"
+                detail=f"Session '{user_session}' not found or no data available"
             )
+
+        # Parse stored data
+        personas = json.loads(data.get("personas", "[]"))
+        stats = json.loads(data.get("stats", "{}"))
+        user_id = data.get("user_id")
+        last_updated = float(data.get("last_updated", 0))
+
+        return {
+            "user_session": user_session,
+            "user_id": int(user_id) if user_id else None,
+            "personas": personas,
+            "total_personas": len(personas),
+            "statistics": {
+                "total_events": stats.get("total_events", 0),
+                "brand_distribution": stats.get("brand_distribution", {}),
+                "category_distribution": stats.get("category_distribution", {}),
+                "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
+                "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
+                "average_product_price": stats.get("average_product_price", 0)
+            },
+            "last_updated": last_updated,
+            "cache_latency_ms": round(redis_latency_ms, 2)
+        }
     except HTTPException:
         raise
     except Exception as e:

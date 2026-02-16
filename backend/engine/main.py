@@ -70,18 +70,59 @@ for attempt in range(1, 6):
         else:
             raise Exception("Failed to connect to Kafka after 5 attempts")
 
-def store_persona_in_redis(user_session: str, personas: set) -> None:
-    """Store identified personas in Redis."""
+def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
+    """Incrementally update user stats in Redis."""
     try:
-        # Store personas as a JSON string
-        redis_client.hset(
-            f"user:{user_session}",
-            "personas",
-            json.dumps(list(personas))
+        redis_key = f"user:{user_session}"
+
+        # Get existing stats or initialize
+        existing_stats = redis_client.hget(redis_key, "stats")
+        if existing_stats:
+            stats = json.loads(existing_stats)
+        else:
+            stats = {
+                "total_events": 0,
+                "brand_distribution": {},
+                "category_distribution": {},
+                "total_product_value_viewed": 0,
+                "high_value_products_viewed": 0,
+                "user_id": event.get("user_id")
+            }
+
+        # Increment stats with new event
+        stats["total_events"] += 1
+
+        # Update brand distribution
+        brand = event.get("brand", "unknown")
+        stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
+
+        # Update category distribution
+        category = event.get("category_code", "unknown")
+        stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
+
+        # Update value stats
+        price = event.get("price", 0)
+        stats["total_product_value_viewed"] += price
+        if price > 2000:
+            stats["high_value_products_viewed"] += 1
+
+        # Calculate average (derived field)
+        stats["average_product_price"] = (
+            stats["total_product_value_viewed"] / stats["total_events"]
+            if stats["total_events"] > 0 else 0
         )
-        logger.info(f"Stored personas for session {user_session}: {personas}")
+
+        # Store updated stats and personas in Redis
+        redis_client.hset(redis_key, mapping={
+            "personas": json.dumps(list(personas)),
+            "stats": json.dumps(stats),
+            "user_id": str(event.get("user_id")),
+            "last_updated": time.time()
+        })
+
+        logger.info(f"Updated stats for session {user_session}: {stats['total_events']} events, personas: {personas}")
     except Exception as e:
-        logger.error(f"Failed to store personas in Redis: {e}")
+        logger.error(f"Failed to update stats in Redis: {e}")
 
 def process_event(event: dict) -> None:
     """Process a single event through the rules engine."""
@@ -109,9 +150,10 @@ def process_event(event: dict) -> None:
         # Identify personas based on all events for this session
         personas = rules_engine.identify_personas(user_session)
 
-        # Store in Redis if personas identified
+        # Update stats in Redis (incremental update)
+        update_user_stats_in_redis(user_session, event, personas)
+
         if personas:
-            store_persona_in_redis(user_session, personas)
             logger.info(f"Session {user_session}: Identified personas {personas}")
         else:
             logger.debug(f"Session {user_session}: No personas identified yet")
