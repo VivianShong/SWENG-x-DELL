@@ -1,19 +1,46 @@
 """Tests for the ingestion service API endpoints.
 
-Run with: python -m pytest tests/test_api_endpoints.py -v
-Or standalone: python tests/test_api_endpoints.py
+These are INTEGRATION tests that require the full Docker stack running.
+
+Run with:
+  python -m pytest tests/test_api_endpoints.py -v
+  OR
+  python tests/test_api_endpoints.py
+
+Prerequisites:
+  docker-compose up -d kafka redis ingest engine
+
+To skip in CI:
+  pytest -m "not integration"
 """
 
 import requests
 import time
 import json
+import sys
+import pytest
 
 
+def check_service_availability():
+    """Check if the ingestion service is available."""
+    try:
+        response = requests.get("http://localhost:8010/health", timeout=2)
+        return response.status_code == 200
+    except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+        return False
+
+
+@pytest.mark.integration
 def test_health_endpoint():
     """Test the health check endpoint."""
     print("\n=== Testing Health Endpoint ===\n")
 
-    response = requests.get("http://localhost:8010/health")
+    try:
+        response = requests.get("http://localhost:8010/health", timeout=5)
+    except requests.exceptions.ConnectionError as e:
+        print("✗ Cannot connect to ingestion service at localhost:8010")
+        print("  Make sure services are running: docker-compose up -d")
+        raise Exception("Services not available. Run: docker-compose up -d") from e
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}"
 
@@ -29,6 +56,7 @@ def test_health_endpoint():
     return True
 
 
+@pytest.mark.integration
 def test_post_events_endpoint():
     """Test posting events to the ingestion endpoint."""
     print("\n=== Testing POST /events Endpoint ===\n")
@@ -65,6 +93,7 @@ def test_post_events_endpoint():
     return True
 
 
+@pytest.mark.integration
 def test_get_personas_endpoint():
     """Test retrieving personas for a user session."""
     print("\n=== Testing GET /personas/{user_session} Endpoint ===\n")
@@ -126,6 +155,7 @@ def test_get_personas_endpoint():
     return True
 
 
+@pytest.mark.integration
 def test_get_personas_not_found():
     """Test retrieving personas for a non-existent session."""
     print("\n=== Testing GET /personas with Non-Existent Session ===\n")
@@ -148,6 +178,7 @@ def test_get_personas_not_found():
     return True
 
 
+@pytest.mark.integration
 def test_get_summary_endpoint():
     """Test retrieving full summary for a user session."""
     print("\n=== Testing GET /summary/{user_session} Endpoint ===\n")
@@ -206,6 +237,7 @@ def test_get_summary_endpoint():
     return True
 
 
+@pytest.mark.integration
 def test_get_summary_not_found():
     """Test retrieving summary for a non-existent session."""
     print("\n=== Testing GET /summary with Non-Existent Session ===\n")
@@ -232,6 +264,22 @@ def run_all_tests():
     print("\n" + "="*60)
     print("API ENDPOINTS TEST SUITE")
     print("="*60)
+
+    # Check if services are available
+    print("\nChecking service availability...")
+    if not check_service_availability():
+        print("\n" + "="*60)
+        print("ERROR: Services Not Running")
+        print("="*60)
+        print("\nThe ingestion service is not available at localhost:8010")
+        print("\nTo run these tests, first start the services:")
+        print("  cd backend")
+        print("  docker-compose up -d")
+        print("\nThen run the tests again.")
+        print("="*60)
+        return False
+
+    print("✓ Services are available\n")
 
     tests = [
         ("Health Endpoint", test_health_endpoint),

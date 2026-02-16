@@ -19,7 +19,8 @@ backend_tests:
   script:
     - cd backend
     - pip install -r requirements.txt
-    - python -m pytest --junitxml=report.xml tests/
+    # Run only unit tests (skip integration tests that need full Docker stack)
+    - python -m pytest --junitxml=report.xml -m "not integration" tests/
   
   artifacts:
     when: always
