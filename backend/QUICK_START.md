@@ -158,6 +158,30 @@ cd backend
 docker-compose up --build engine  # Rebuild specific service
 ```
 
+## Querying Personas via API
+
+After events have been processed, query personas via the API:
+
+```bash
+# Get personas for a session
+curl http://localhost:8010/personas/your-session-id
+
+# Get full summary
+curl http://localhost:8010/summary/your-session-id
+
+# Check service health
+curl http://localhost:8010/health
+```
+
+**Example response:**
+```json
+{
+  "user_session": "rwzpzcgkxms",
+  "personas": ["gamer", "high value customer"],
+  "count": 2
+}
+```
+
 ## Testing Persona Rules
 
 To test persona identification, click on products that match these patterns:

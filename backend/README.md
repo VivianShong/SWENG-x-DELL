@@ -124,9 +124,12 @@ The rules engine identifies user personas based on behavior:
 2. **High Value Customer** - 5+ clicks on items >€2000
 3. **Gamer** - 5+ clicks on products with "gaming" in description
 
-## Event Schema
+## API Endpoints
 
-Events sent to `/events` endpoint:
+### POST /events
+Ingest user events from the frontend.
+
+**Request body:**
 
 ```json
 {
@@ -142,6 +145,58 @@ Events sent to `/events` endpoint:
     "name": "Latitude 7440 Business Laptop",
     "description": "Secure and reliable business laptop"
   }
+}
+```
+
+**Response:**
+```json
+{"status": "ok"}
+```
+
+### GET /personas/{user_session}
+Get identified personas for a user session.
+
+**Example:**
+```bash
+curl http://localhost:8010/personas/rwzpzcgkxms
+```
+
+**Response:**
+```json
+{
+  "user_session": "rwzpzcgkxms",
+  "personas": ["gamer", "high value customer"],
+  "count": 2
+}
+```
+
+### GET /summary/{user_session}
+Get full user summary including personas.
+
+**Example:**
+```bash
+curl http://localhost:8010/summary/rwzpzcgkxms
+```
+
+**Response:**
+```json
+{
+  "user_session": "rwzpzcgkxms",
+  "personas": ["gamer", "high value customer"],
+  "total_personas": 2
+}
+```
+
+### GET /health
+Health check endpoint.
+
+**Response:**
+```json
+{
+  "status": "healthy",
+  "service": "ingestion",
+  "redis": "connected",
+  "kafka": "connected"
 }
 ```
 
