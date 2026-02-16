@@ -64,7 +64,7 @@ curl http://localhost:8010/personas/abc123
 ---
 
 ### 3. GET /summary/{user_session}
-**Get full user summary including personas.**
+**Get full user summary including personas and detailed statistics.**
 
 **Request:**
 ```bash
@@ -75,8 +75,28 @@ curl http://localhost:8010/summary/abc123
 ```json
 {
   "user_session": "abc123",
+  "user_id": 12345,
   "personas": ["gamer", "high value customer"],
-  "total_personas": 2
+  "total_personas": 2,
+  "statistics": {
+    "total_events": 8,
+    "brand_distribution": {
+      "dell": 4,
+      "alienware": 3,
+      "hp": 1
+    },
+    "category_distribution": {
+      "electronics.laptop": 3,
+      "electronics.monitor": 1,
+      "electronics.desktop": 3,
+      "electronics.keyboard": 1
+    },
+    "total_product_value_viewed": 11679.92,
+    "high_value_products_viewed": 3,
+    "average_product_price": 1459.99
+  },
+  "last_updated": 1771255811.14,
+  "cache_latency_ms": 0.56
 }
 ```
 
