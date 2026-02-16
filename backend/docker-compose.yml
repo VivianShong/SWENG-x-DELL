@@ -74,12 +74,16 @@ services:
     container_name: ingest
     environment:
       KAFKA_BOOTSTRAP_SERVER: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PORT: 6379
     ports:
       - "8010:8000"
     networks:
       - context-engine-network
     depends_on:
       - kafka
+      - redis
 
   # --- ENGINE ---
   engine:

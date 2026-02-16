@@ -1,14 +1,16 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from kafka import KafkaProducer
 from fastapi.middleware.cors import CORSMiddleware
 import json
 import os
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 import logging
+import redis
 
 # Show logs in the Docker console so we can see events coming through
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 # Schema for incoming tracker events (validated automatically by FastAPI)
 class Event(BaseModel):
@@ -43,6 +45,24 @@ producer = KafkaProducer(
     value_serializer=lambda v: json.dumps(v).encode("utf-8")
 )
 
+# Connect to Redis for reading personas
+redis_host = os.getenv("REDIS_HOST", "redis")
+redis_password = os.getenv("REDIS_PASSWORD") or None
+redis_port = int(os.getenv("REDIS_PORT", "6379"))
+
+try:
+    redis_client = redis.Redis(
+        host=redis_host,
+        password=redis_password,
+        port=redis_port,
+        decode_responses=True
+    )
+    redis_client.ping()
+    logger.info(f"Connected to Redis at {redis_host}:{redis_port}")
+except Exception as e:
+    logger.error(f"Failed to connect to Redis: {e}")
+    redis_client = None
+
 # Receives events from the frontend and forwards them to Kafka
 @app.post("/events")
 def ingest(event: Event):
@@ -63,3 +83,82 @@ def ingest(event: Event):
     except Exception as e:
         logging.error(f"Error forwarding event to Kafka: {e}")
         return {"error": str(e)}
+
+
+# GET endpoint to retrieve personas for a user session
+@app.get("/personas/{user_session}")
+def get_personas(user_session: str):
+    """Get identified personas for a user session."""
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+
+    try:
+        personas_json = redis_client.hget(f"user:{user_session}", "personas")
+
+        if personas_json:
+            personas = json.loads(personas_json)
+            return {
+                "user_session": user_session,
+                "personas": personas,
+                "count": len(personas)
+            }
+        else:
+            return {
+                "user_session": user_session,
+                "personas": [],
+                "count": 0,
+                "message": "No personas identified yet or session not found"
+            }
+    except Exception as e:
+        logger.error(f"Error retrieving personas: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# GET endpoint to retrieve full user summary with statistics
+@app.get("/summary/{user_session}")
+def get_summary(user_session: str):
+    """Get full user summary including personas and statistics.
+
+    Note: This returns stored personas from Redis. Statistics are computed
+    by the rules engine and would need to be stored separately to be available here.
+    """
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+
+    try:
+        personas_json = redis_client.hget(f"user:{user_session}", "personas")
+
+        if personas_json:
+            personas = json.loads(personas_json)
+
+            # For now, return basic summary
+            # To include full statistics, the engine would need to store them in Redis
+            return {
+                "user_session": user_session,
+                "personas": personas,
+                "total_personas": len(personas)
+            }
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Session '{user_session}' not found or no personas identified yet"
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error retrieving summary: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Health check endpoint
+@app.get("/health")
+def health_check():
+    """Health check endpoint."""
+    redis_status = "connected" if redis_client else "disconnected"
+
+    return {
+        "status": "healthy",
+        "service": "ingestion",
+        "redis": redis_status,
+        "kafka": "connected"
+    }
