@@ -702,6 +702,7 @@ body::-webkit-scrollbar-thumb:hover { background: hsl(0, 0%, 70%); }
   padding: 12px 0;
 }
 
+
 .accordion-menu > div { font-size: 14px; }
 
 .accordion-menu ion-icon {
@@ -1535,7 +1536,13 @@ body::-webkit-scrollbar-thumb:hover { background: hsl(0, 0%, 70%); }
   justify-content: center;
 }
 
-.shopping-button {
+.shopping-button-cart {
+  padding: 10px 20px;
+  background-color: #ffce12;
+  border-radius: 12px;
+}
+
+.shopping-button-purchase {
   padding: 10px 20px;
   background-color: #ffce12;
   border-radius: 12px;

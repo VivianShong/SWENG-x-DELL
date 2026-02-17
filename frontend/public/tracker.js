@@ -119,8 +119,10 @@ console.log("[Tracker] Loaded");
     if (!target) return;
 
     // ADD TO CART
-    const cartBtn = target.closest(".add-cart-btn");
-
+    const cartBtn = target.closest(".shopping-button-cart");
+    const urlParams = new URLSearchParams(window.location.search);
+    const productId = urlParams.get("id");
+    
     if (cartBtn) {
 
       const pid = cartBtn.dataset.productId
@@ -130,7 +132,7 @@ console.log("[Tracker] Loaded");
       const event = {
         event_time: new Date().toISOString(),
         event_type: "cart",
-        product_id: pid,
+        product_id: productId,
         user_id: parseInt(userId),
         user_session: sessionId
       };
@@ -141,7 +143,7 @@ console.log("[Tracker] Loaded");
     }
 
     // PURCHASE
-    const buyBtn = target.closest(".purchase-btn");
+    const buyBtn = target.closest(".shopping-button-purchase");
 
     if (buyBtn) {
 
@@ -152,7 +154,7 @@ console.log("[Tracker] Loaded");
       const event = {
         event_time: new Date().toISOString(),
         event_type: "buy",
-        product_id: pid,
+        product_id: productId,
         user_id: parseInt(userId),
         user_session: sessionId
       };
