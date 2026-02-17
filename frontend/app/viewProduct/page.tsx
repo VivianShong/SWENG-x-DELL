@@ -93,8 +93,8 @@ export default function Home() {
                       <p className="text-2xl">{productName} - €{productPrice}</p><br></br> {/* Note from aidan: replace these br with proper css*/}
                       <p className="text-sm">{productDescription}</p>
                       <div className="shopping-button-div">
-                      <button className="shopping-button" id="addToCart">Add to Cart</button>
-                      <button className="shopping-button" id="purchase">Purchase now</button>
+                      <button className="shopping-button-cart" id="addToCart">Add to Cart</button>
+                      <button className="shopping-button-purchase" id="purchase">Purchase now</button>
                       </div>
                     </div>
                   </main>
