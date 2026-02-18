@@ -2,6 +2,7 @@
 console.log("[Tracker] Loaded");
 
 (function () {
+
   // Create or reuse a session ID
   let sessionId = localStorage.getItem("user_session");
   if (!sessionId) {
@@ -18,13 +19,6 @@ console.log("[Tracker] Loaded");
 
   function emitEvent(event) {
     console.log("[Tracker Event]", event);
-
-    // Later this can POST to backend / Kafka
-    // fetch("/api/events", {
-    //   method: "POST",
-    //   headers: { "Content-Type": "application/json" },
-    //   body: JSON.stringify(event)
-    // });
   }
 
   // Load products data
@@ -34,9 +28,9 @@ console.log("[Tracker] Loaded");
     .then(data => {
       productsData = data;
 
-      // Check if we're on a product page on load
       const urlParams = new URLSearchParams(window.location.search);
       const productId = urlParams.get("id");
+
       if (productId) {
         const product = productsData.find(p => p.id === parseInt(productId));
         if (product) {
@@ -45,7 +39,6 @@ console.log("[Tracker] Loaded");
       }
     });
 
-  // Emit product view event
   function emitProductViewEvent(product) {
     const event = {
       event_time: new Date().toISOString(),
@@ -61,25 +54,27 @@ console.log("[Tracker] Loaded");
       user_id: parseInt(userId),
       user_session: sessionId
     };
+
     sendEventToIngest(event);
     emitEvent(event);
   }
 
-  // Capture product link clicks
+  // Track link clicks (existing behaviour)
   document.addEventListener("click", (e) => {
+
     const target = e.target;
     if (!target) return;
 
-    // Check if clicked element is a link or inside a link
     const link = target.closest("a");
+
     if (link && link.href) {
+
       const url = new URL(link.href);
 
-      // Check if it's a product view link
       if (url.pathname.includes("viewProduct")) {
+
         const productId = url.searchParams.get("id");
 
-        // Emit click event with product context
         emitEvent({
           event_time: new Date().toISOString(),
           event_type: "button_press",
@@ -92,15 +87,13 @@ console.log("[Tracker] Loaded");
           }
         });
 
-        // Emit product view event
         if (productId && productsData.length > 0) {
           const product = productsData.find(p => p.id === parseInt(productId));
-          if (product) {
-            emitProductViewEvent(product);
-          }
+          if (product) emitProductViewEvent(product);
         }
+
       } else {
-        // Track non-product link clicks
+
         emitEvent({
           event_time: new Date().toISOString(),
           event_type: "button_press",
@@ -112,14 +105,72 @@ console.log("[Tracker] Loaded");
             url: url.pathname
           }
         });
+
       }
     }
+
+  });
+
+
+  // 🛒 ADD TO CART + 💳 PURCHASE TRACKING
+  document.addEventListener("click", (e) => {
+
+    const target = e.target;
+    if (!target) return;
+
+    // ADD TO CART
+    const cartBtn = target.closest(".shopping-button-cart");
+    const urlParams = new URLSearchParams(window.location.search);
+    const productId = urlParams.get("id");
+    
+    if (cartBtn) {
+
+      const pid = cartBtn.dataset.productId
+        ? parseInt(cartBtn.dataset.productId)
+        : null;
+
+      const event = {
+        event_time: new Date().toISOString(),
+        event_type: "cart",
+        product_id: productId,
+        user_id: parseInt(userId),
+        user_session: sessionId
+      };
+
+      sendEventToIngest(event);
+      emitEvent(event);
+      return;
+    }
+
+    // PURCHASE
+    const buyBtn = target.closest(".shopping-button-purchase");
+
+    if (buyBtn) {
+
+      const pid = buyBtn.dataset.productId
+        ? parseInt(buyBtn.dataset.productId)
+        : null;
+
+      const event = {
+        event_time: new Date().toISOString(),
+        event_type: "buy",
+        product_id: productId,
+        user_id: parseInt(userId),
+        user_session: sessionId
+      };
+
+      sendEventToIngest(event);
+      emitEvent(event);
+      return;
+    }
+
   });
 
 })();
 
 function sendEventToIngest(event) {
   console.log("sending kafka event");
+
   fetch("http://localhost:8010/events", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
