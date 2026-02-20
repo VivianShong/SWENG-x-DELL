@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import logging
 import redis
+import dotenv
 
 # Show logs in the Docker console so we can see events coming through
 logging.basicConfig(level=logging.INFO)
@@ -39,9 +40,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Load environment variables from .env file
+dotenv.load_dotenv()
+
 # Connect to Kafka and automatically serialize dicts to JSON
 producer = KafkaProducer(
-    bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVER"],
+    bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVER"),
     value_serializer=lambda v: json.dumps(v).encode("utf-8")
 )
 
