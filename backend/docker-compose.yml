@@ -85,6 +85,18 @@ services:
       - kafka
       - redis
 
+  # --- REDUCER ---
+  reducer:
+    build: ./reducer
+    container_name: reducer
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: kafka:9092
+    networks:
+      - context-engine-network
+    depends_on:
+      - kafka
+
+
   # --- ENGINE ---
   engine:
     build: ./engine
