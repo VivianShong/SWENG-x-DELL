@@ -4,7 +4,12 @@ from kafka import KafkaConsumer
 import json
 from datetime import datetime
 import os
+import logging
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+logger.info(f"Reducer starting...")
 KAFKA_SERVER = os.environ.get("KAFKA_BOOTSTRAP_SERVER", "localhost:9092")
 
 consumer = KafkaConsumer(
@@ -15,7 +20,7 @@ consumer = KafkaConsumer(
     enable_auto_commit=True
 )
 
-print("Reducer listening for events...")
+logger.info("Reducer listening for events...")
 
 # In-memory session storage
 sessions = {}
@@ -50,11 +55,11 @@ def update_session(event):
     elif event_type == "search":
         s["total_searches"] += 1
 
-    print("\nUpdated Session State:")
-    print(json.dumps(s, indent=2))
+    logger.info("\nUpdated Session State:")
+    logger.info(json.dumps(s, indent=2))
 
 
 for message in consumer:
     event = message.value
-    print("\nReceived event:", event)
+    logger.info("\nReceived event:", event)
     update_session(event)
