@@ -31,6 +31,13 @@ def update_session(event):
     event_type = event.get("event_type")
     timestamp = event.get("event_time", datetime.utcnow().isoformat())
 
+    # Ignore malformed events
+    if not session_id:
+        logger.warning("Event missing session_id, skipping")
+        return
+
+
+    # Create new session if needed
     if session_id not in sessions:
         sessions[session_id] = {
             "session_id": session_id,
@@ -40,11 +47,17 @@ def update_session(event):
             "event_count": 0,
             "total_clicks": 0,
             "total_hovers": 0,
-            "total_searches": 0
+            "total_searches": 0,
+
+            # Product price tracking
+            "last_product_prices": [],
+            "avg_price_last_20": None
         }
 
     s = sessions[session_id]
 
+
+    # Update general session info
     s["last_event_at"] = timestamp
     s["event_count"] += 1
 
@@ -55,10 +68,31 @@ def update_session(event):
     elif event_type == "search":
         s["total_searches"] += 1
 
-    logger.info("\nUpdated Session State:")
-    logger.info(json.dumps(s, indent=2))
+    # Track product prices
+    price = event.get("price")
+
+    # Any event containing price is product-related
+    if price is not None:
+        s["last_product_prices"].append(price)
+
+        # Keep only last 20 viewed products
+        if len(s["last_product_prices"]) > 20:
+            s["last_product_prices"].pop(0)
+
+        prices = s["last_product_prices"]
+        s["avg_price_last_20"] = sum(prices) / len(prices)
+
+    # Log updated session state
+    logger.info(
+        "Updated session %s | events=%d | avg_price_last_20=%s",
+        session_id,
+        s["event_count"],
+        s["avg_price_last_20"]
+    )
 
 
+
+# Main consumer loop
 for message in consumer:
     event = message.value
     logger.info("\nReceived event:", event)
