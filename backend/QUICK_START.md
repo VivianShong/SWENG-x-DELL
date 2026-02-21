@@ -8,6 +8,8 @@
 
 ### Step 1: Start Backend Services
 
+First, create a file in the backend root named `.env` and copy the contents of `.env.example` to it. Fill in the values.
+
 ```bash
 cd backend
 

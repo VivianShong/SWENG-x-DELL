@@ -1,0 +1,5 @@
+docker exec -it kafka kafka-console-consumer \
+  --bootstrap-server kafka:9092 \
+  --topic user-events \
+  --from-beginning \
+  --timeout-ms 5000

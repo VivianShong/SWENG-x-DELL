@@ -6,13 +6,10 @@ from datetime import datetime
 import os
 import logging
 
-
-# Logging setup (replace print)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-
-# Kafka config
+logger.info(f"Reducer starting...")
 KAFKA_SERVER = os.environ.get("KAFKA_BOOTSTRAP_SERVER", "localhost:9092")
 
 consumer = KafkaConsumer(
@@ -24,7 +21,6 @@ consumer = KafkaConsumer(
 )
 
 logger.info("Reducer listening for events...")
-
 
 # In-memory session storage
 sessions = {}
@@ -99,5 +95,5 @@ def update_session(event):
 # Main consumer loop
 for message in consumer:
     event = message.value
-    logger.info("Received event: %s", event)
+    logger.info("\nReceived event:", event)
     update_session(event)
