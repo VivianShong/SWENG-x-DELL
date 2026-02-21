@@ -29,7 +29,6 @@ logger.info("Reducer listening for events...")
 # In-memory session storage
 sessions = {}
 
-
 def update_session(event):
     session_id = event.get("user_session")
     user_id = event.get("user_id")
