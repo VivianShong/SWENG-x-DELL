@@ -3,6 +3,7 @@
 from typing import List, Dict, Any, Set
 from collections import defaultdict
 
+# TODO: Configure rules to read from session state
 
 class PersonaRule:
     """Base class for persona identification rules."""
@@ -21,12 +22,12 @@ class DellLoyalCustomerRule(PersonaRule):
     def __init__(self):
         super().__init__("dell loyal customer")
 
-    def evaluate(self, events: List[Dict[str, Any]]) -> bool:
-        if len(events) == 0:
+    def evaluate(self, user_stats: Dict[str, Any]) -> bool:
+        event_count = user_stats.get("event_count")
+        if event_count == 0:
             return False
-
-        dell_count = sum(1 for event in events if event.get("brand", "").lower() == "dell")
-        percentage = (dell_count / len(events)) * 100
+        dell_clicks = user_stats.get("dell_clicks")
+        percentage = (dell_clicks / event_count) * 100
 
         return percentage >= 80
 
@@ -37,13 +38,9 @@ class HighValueCustomerRule(PersonaRule):
     def __init__(self):
         super().__init__("high value customer")
 
-    def evaluate(self, events: List[Dict[str, Any]]) -> bool:
-        high_value_clicks = sum(
-            1 for event in events
-            if event.get("price", 0) > 2000
-        )
-
-        return high_value_clicks >= 5
+    def evaluate(self, user_stats: Dict[str, Any]) -> bool:
+        HIGH_VALUE_CLICK_THRESHOLD = 5
+        return user_stats["high_value_clicks"] >= HIGH_VALUE_CLICK_THRESHOLD
 
 
 class GamerRule(PersonaRule):
@@ -52,13 +49,9 @@ class GamerRule(PersonaRule):
     def __init__(self):
         super().__init__("gamer")
 
-    def evaluate(self, events: List[Dict[str, Any]]) -> bool:
-        gaming_clicks = sum(
-            1 for event in events
-            if "gaming" in event.get("product_details", {}).get("description", "").lower()
-        )
-
-        return gaming_clicks >= 5
+    def evaluate(self, user_stats: Dict[str, Any]) -> bool:
+        GAMING_CLICK_THRESHOLD = 5
+        return user_stats["gaming_clicks"] >= GAMING_CLICK_THRESHOLD
 
 
 class RulesEngine:
@@ -73,6 +66,7 @@ class RulesEngine:
         # Store events per user session
         self.user_events: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
 
+    # Deprecated? (Engine takes user_stats now)
     def add_event(self, event: Dict[str, Any]) -> None:
         """Add an event for a user session."""
         user_session = event.get("user_session")
@@ -81,21 +75,21 @@ class RulesEngine:
 
         self.user_events[user_session].append(event)
 
+    # Deprecated? (Engine takes user_stats now)
     def get_user_events(self, user_session: str) -> List[Dict[str, Any]]:
         """Get all events for a user session."""
         return self.user_events.get(user_session, [])
 
-    def identify_personas(self, user_session: str) -> Set[str]:
+    def identify_personas(self, user_stats: Dict[str, Any]) -> Set[str]:
         """Identify all personas that match for a user session."""
-        events = self.get_user_events(user_session)
-
         personas = set()
         for rule in self.rules:
-            if rule.evaluate(events):
+            if rule.evaluate(user_stats):
                 personas.add(rule.persona_name)
 
         return personas
 
+    # Deprecated? (Replaced by reducer?)
     def get_user_summary(self, user_session: str) -> Dict[str, Any]:
         """Get a summary of user activity and identified personas."""
         events = self.get_user_events(user_session)
