@@ -4,7 +4,26 @@ import { useEffect, useState } from "react";
 
 export default function Home() {
     const [products, setProducts] = useState([]);
-    
+    const [categories, setCategories] = useState<any>([]);
+    const [viewCategory, setViewCategory] = useState('all');
+    const [displayedProducts, setDisplayedProducts] = useState([]);
+
+    const updateProducts = () => {
+      console.log(viewCategory);
+      if (viewCategory == 'all') setDisplayedProducts(products);
+      else {
+        var tempList: any = [];
+        products.forEach((value, index) => {
+          if (value["product_category"] == viewCategory) tempList.push(value);
+        });
+        setDisplayedProducts(tempList);
+      }
+    }
+
+    const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+      setViewCategory(event.target.value);
+    }
+
       useEffect(() => {
         (async function () {
           const res = await fetch("/data/items.json");
@@ -12,8 +31,21 @@ export default function Home() {
           setProducts(data);
           console.log(data);
         })();
+
+        // fetch categories
+        ( async function () {
+          const res = await fetch("/data/metadata.json");
+          const data = await res.json();
+          var categoriesToAdd = ['all'].concat(data["categories"])
+          setCategories(categoriesToAdd);
+          console.log(categoriesToAdd);
+        })();
     
       }, []);
+
+      useEffect(() => {
+        updateProducts();
+      }, [products, viewCategory]);
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -69,10 +101,16 @@ export default function Home() {
           <div className="container">
             <div className="product-box">
               <div className="product-main">
-                <h2 className="title">New Products</h2>
+                <h2 className="title">Filter by category: <select onChange={handleChange} name="selection" id="selection">
+                  {
+                    categories.map((item: any, key: any) => (
+                      <option key={key} value={item}>{item}</option>
+                    ))
+                  }  
+                </select></h2>
 
                 <div className="product-grid">
-                { products.map((item, key) => (
+                { displayedProducts.map((item, key) => (
                   <div className="showcase" key={key} id={`${item["id"]}`}>
                     <div className="showcase-banner" id={`${item["id"]}`}>
                       <img
