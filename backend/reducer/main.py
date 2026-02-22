@@ -23,6 +23,7 @@ consumer = KafkaConsumer(
 logger.info("Reducer listening for events...")
 
 # In-memory session storage
+# TODO: Implement Redis here
 sessions = {}
 
 def update_session(event):
@@ -38,6 +39,7 @@ def update_session(event):
 
 
     # Create new session if needed
+    # TODO: Update required stats (include normalized things and whatnot)
     if session_id not in sessions:
         sessions[session_id] = {
             "session_id": session_id,
@@ -45,9 +47,11 @@ def update_session(event):
             "session_start_time": timestamp,
             "last_event_at": timestamp,
             "event_count": 0,
-            "total_clicks": 0,
-            "total_hovers": 0,
-            "total_searches": 0,
+
+            # Category tracking
+            "dell_clicks": 0,
+            "gaming_clicks": 0,
+            "high_value_clicks": 0,
 
             # Product price tracking
             "last_product_prices": [],
@@ -63,6 +67,12 @@ def update_session(event):
 
     if event_type == "click":
         s["total_clicks"] += 1
+
+    if event.get("brand", "").lower() == "dell":
+        s["dell_clicks"] += 1
+    # CHECK THIS: if "gaming" in event.get("product_details", {}).get("description", "").lower()
+    if event_type == "view" and event.get("category_code") == "gaming":
+        s["gaming_clicks"] += 1
     elif event_type == "hover":
         s["total_hovers"] += 1
     elif event_type == "search":
@@ -71,10 +81,15 @@ def update_session(event):
     # Track product prices
     price = event.get("price")
 
+    # Define high-value-customer threshold
+    # TEMPORARY -> SHOULD BE PERCENTILE BASED
+    HIGH_VALUE_THRESHOLD = 2000
+
     # Any event containing price is product-related
     if price is not None:
         s["last_product_prices"].append(price)
-
+        if price > HIGH_VALUE_THRESHOLD:
+            s["high_value_clicks"] += 1
         # Keep only last 20 viewed products
         if len(s["last_product_prices"]) > 20:
             s["last_product_prices"].pop(0)
