@@ -2,7 +2,9 @@
 
 from kafka import KafkaConsumer
 import json
+import redis
 from datetime import datetime
+import time
 import os
 import logging
 
@@ -11,6 +13,29 @@ logger = logging.getLogger(__name__)
 
 logger.info(f"Reducer starting...")
 KAFKA_SERVER = os.environ.get("KAFKA_BOOTSTRAP_SERVER", "localhost:9092")
+
+
+logger.info(f"Attempting to connect to Redis...")
+
+# Fetch Redis details
+host = os.getenv("REDIS_HOST", "localhost")
+password = os.getenv("REDIS_PASSWORD")
+
+# Connect to Redis server
+REDIS_SERVER = redis.Redis(host=host, password=password, port="6379", decode_responses=True)
+
+# Test connection
+redis_connection = False
+for attempt in range(1, 6):
+        try:
+            if REDIS_SERVER.ping():
+                redis_connection = True
+                break
+        except Exception as e:
+            print(f"Could not connect to Redis for reason {e} - Attempt {attempt}/5")
+            time.sleep(1)
+if not redis_connection:
+    raise RuntimeError("Could not connect to Redis server!")
 
 consumer = KafkaConsumer(
     "user-events",
