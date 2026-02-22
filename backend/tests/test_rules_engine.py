@@ -385,6 +385,7 @@ class TestRulesEngine:
             "user_id": 5678,
             "session_start_time": "2026-02-05T13:40:00.000Z",
             "last_event_at": "2026-02-05T13:40:00.000Z",
+            "event_count": 7,
 
             # Category tracking
             "dell_clicks": 0,
