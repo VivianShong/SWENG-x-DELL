@@ -11,6 +11,7 @@ redis==7.0.0                # Database for persona identification
 redis[hiredis]==7.0.0       # Increases speed of Redis
 # --- Utilities ---
 requests==2.31.0            # Used by your Mock Script to send data
+python-dotenv==1.0.0        # Load .env files
 
 # --- Dev/Testing ---
 faker==22.5.1               # Generates fake names/emails for mock script
