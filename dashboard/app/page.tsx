@@ -8,6 +8,9 @@ export default function Dashboard() {
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
   const [personas, setPersonas] = useState([]);
+  const [totalEvents, setTotalEvents] = useState(0);
+  const [highValueProductsViewed, setHighValueProductsViewed] = useState(0);
+  const [averagePrice, setAveragePrice] = useState(0);
 
   useEffect(() => {
     (async function () {
@@ -31,7 +34,12 @@ export default function Dashboard() {
       users.forEach((value, index) => {
         if (value["user_id"] == viewedUser) data = value;
       });
-      setPersonas(data["sessions"][0]["personas"])
+      setPersonas(data["sessions"][0]["personas"]);
+      setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
+      setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
+      setHighValueProductsViewed(data["sessions"][0]["statistics"]["high_value_products_viewed"]);
+
+
     }
   }, [viewedUser]);
 
@@ -54,9 +62,18 @@ export default function Dashboard() {
         <h2>User-{viewedUser} 's Personas: </h2>
         {
           personas.map((item, key) => (
-            <p><i>{item}</i></p>
+            <p key={key}><i>{item}</i></p>
           ))
         }
+      </section>
+
+      <section style={{ marginTop: "30px" }}>
+        <h2>Other Stats</h2>
+        <ul>
+          <li><i>Total Events: {totalEvents}</i></li>
+          <li><i>High Value Products Viewed: {highValueProductsViewed}</i></li>
+          <li><i>Average Product Price: {averagePrice}</i></li>
+        </ul>
       </section>
 
       <section style={{ marginTop: "30px" }}>
