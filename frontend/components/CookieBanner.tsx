@@ -16,11 +16,13 @@ export default function CookieBanner() {
   const handleAccept = () => {
     localStorage.setItem('cookieConsent', 'accepted');
     setShowBanner(false);
+    window.dispatchEvent(new Event('consentGranted'));
   };
 
   const handleDecline = () => {
     localStorage.setItem('cookieConsent', 'declined');
     setShowBanner(false);
+    window.dispatchEvent(new Event('consentDeclined'));
   };
 
   if (!showBanner) {
