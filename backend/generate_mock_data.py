@@ -24,6 +24,7 @@ import random
 import string
 import time
 from datetime import datetime, timezone
+from typing import List, Optional
 
 import dotenv
 import requests
@@ -137,7 +138,7 @@ def send_event(event: dict, url: str) -> bool:
 
 # ── Main loop ──────────────────────────────────────────────────────────────────
 
-def create_users(num_users: int) -> list[dict]:
+def create_users(num_users: int) -> List[dict]:
     archetype_names = list(ARCHETYPES.keys())
     archetype_weights = [ARCHETYPES[a]["weight"] for a in archetype_names]
     users = []
@@ -151,7 +152,7 @@ def create_users(num_users: int) -> list[dict]:
     return users
 
 
-def run(num_users: int, rate_seconds: float, duration: float | None, url: str):
+def run(num_users: int, rate_seconds: float, duration: Optional[float], url: str):
     users = create_users(num_users)
 
     print(f"Starting mock data generator")

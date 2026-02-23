@@ -97,6 +97,23 @@ services:
       - kafka
 
 
+  # --- MOCK DATA GENERATOR ---
+  mock-data:
+    build: .
+    container_name: mock-data
+    environment:
+      INGEST_URL: http://ingest:8000/events
+    command: >
+      python generate_mock_data.py
+      --users ${MOCK_USERS:-5}
+      --rate ${MOCK_RATE:-1.0}
+    depends_on:
+      - ingest
+    networks:
+      - context-engine-network
+    profiles:
+      - mock
+
   # --- ENGINE ---
   engine:
     build: ./engine
