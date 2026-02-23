@@ -1,11 +1,47 @@
+"use client"
+
+import { useEffect, useState } from "react";
+
 export default function Dashboard() {
+
+  const [users, setUsers] = useState([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [viewedUser, setViewedUser] = useState("");
+
+  useEffect(() => {
+    (async function () {
+      const res = await fetch("http://localhost:8010/sessions");
+      const data = await res.json();
+      console.log(data["users"]);
+      setUsers(data["users"]);
+      setTotalUsers(data["total_users"]);
+    })();
+
+
+  }, []);
+
+  useEffect(() => {
+    if (users.length > 0) setViewedUser(users[0]["user_id"]);
+  }, [users]);
+
+  const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+      setViewedUser(event.target.value);
+  };
+
   return (
     <main style={{ padding: "40px", fontFamily: "sans-serif" }}>
       <h1> User Persona Dashboard</h1>
 
       <section style={{ marginTop: "30px" }}>
+        <h2>Select User: <select onChange={handleChange} name="selection" id="selection">
+          {
+            users.map((item, key) => (
+              <option key={key} value={item["user_id"]}>{item["user_id"]}</option>
+            ))
+          }
+        </select></h2>
         <h2>Current Persona</h2>
-        <p>Loading...</p>
+        <p>{viewedUser}</p>
       </section>
 
       <section style={{ marginTop: "30px" }}>
