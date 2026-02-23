@@ -7,6 +7,7 @@ export default function Dashboard() {
   const [users, setUsers] = useState([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
+  const [personas, setPersonas] = useState([]);
 
   useEffect(() => {
     (async function () {
@@ -24,6 +25,16 @@ export default function Dashboard() {
     if (users.length > 0) setViewedUser(users[0]["user_id"]);
   }, [users]);
 
+  useEffect(() => {
+    if (viewedUser != "") {
+      var data: any = {};
+      users.forEach((value, index) => {
+        if (value["user_id"] == viewedUser) data = value;
+      });
+      setPersonas(data["sessions"][0]["personas"])
+    }
+  }, [viewedUser]);
+
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
       setViewedUser(event.target.value);
   };
@@ -40,8 +51,12 @@ export default function Dashboard() {
             ))
           }
         </select></h2>
-        <h2>Current Persona</h2>
-        <p>{viewedUser}</p>
+        <h2>User-{viewedUser} 's Personas: </h2>
+        {
+          personas.map((item, key) => (
+            <p><i>{item}</i></p>
+          ))
+        }
       </section>
 
       <section style={{ marginTop: "30px" }}>
