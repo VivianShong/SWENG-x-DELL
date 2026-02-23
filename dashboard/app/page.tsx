@@ -11,6 +11,7 @@ export default function Dashboard() {
   const [totalEvents, setTotalEvents] = useState(0);
   const [highValueProductsViewed, setHighValueProductsViewed] = useState(0);
   const [averagePrice, setAveragePrice] = useState(0);
+  const [brandDistribution, setBrandDistribution] = useState({});
 
   useEffect(() => {
     (async function () {
@@ -38,6 +39,8 @@ export default function Dashboard() {
       setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
       setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
       setHighValueProductsViewed(data["sessions"][0]["statistics"]["high_value_products_viewed"]);
+      setBrandDistribution(data["sessions"][0]["statistics"]["brand_distribution"]);
+
 
 
     }
@@ -73,6 +76,14 @@ export default function Dashboard() {
           <li><i>Total Events: {totalEvents}</i></li>
           <li><i>High Value Products Viewed: {highValueProductsViewed}</i></li>
           <li><i>Average Product Price: {averagePrice}</i></li>
+        </ul>
+        <h2>Brand Loyalty</h2>
+        <ul>
+          {
+            Object.entries(brandDistribution).map(([key, value]) => (
+              <li key={key}><i>{key}: {value}</i></li>
+            ))
+          }
         </ul>
       </section>
 
