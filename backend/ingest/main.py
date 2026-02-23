@@ -191,6 +191,86 @@ def get_summary(user_session: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# GET endpoint to list all user sessions
+@app.get("/sessions")
+def get_sessions():
+    """Get all active user sessions with their summaries."""
+    import time
+
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+
+    try:
+        redis_start = time.time()
+
+        # Scan for all user session keys
+        session_keys = redis_client.keys("user:*")
+
+        sessions = []
+        for key in session_keys:
+            user_session = key.removeprefix("user:")
+            data = redis_client.hgetall(key)
+
+            if not data or "personas" not in data:
+                continue
+
+            personas = json.loads(data.get("personas", "[]"))
+            stats = json.loads(data.get("stats", "{}"))
+            user_id = data.get("user_id")
+            last_updated = float(data.get("last_updated", 0))
+
+            sessions.append({
+                "user_session": user_session,
+                "user_id": int(user_id) if user_id else None,
+                "personas": personas,
+                "total_personas": len(personas),
+                "statistics": {
+                    "total_events": stats.get("total_events", 0),
+                    "brand_distribution": stats.get("brand_distribution", {}),
+                    "category_distribution": stats.get("category_distribution", {}),
+                    "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
+                    "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
+                    "average_product_price": stats.get("average_product_price", 0)
+                },
+                "last_updated": last_updated
+            })
+
+        # Group sessions by user_id
+        grouped: Dict[str, Any] = {}
+        for session in sessions:
+            uid = str(session["user_id"]) if session["user_id"] is not None else "unknown"
+            if uid not in grouped:
+                grouped[uid] = {
+                    "user_id": session["user_id"],
+                    "sessions": [],
+                    "total_sessions": 0
+                }
+            grouped[uid]["sessions"].append(session)
+            grouped[uid]["total_sessions"] += 1
+
+        # Sort each user's sessions by most recently updated
+        for uid in grouped:
+            grouped[uid]["sessions"].sort(key=lambda s: s["last_updated"], reverse=True)
+
+        users = list(grouped.values())
+        # Sort users by most recently active session
+        users.sort(key=lambda u: u["sessions"][0]["last_updated"], reverse=True)
+
+        redis_latency_ms = (time.time() - redis_start) * 1000
+        logger.info(f"Retrieved {len(sessions)} sessions for {len(users)} users in {redis_latency_ms:.2f}ms")
+
+        return {
+            "users": users,
+            "total_users": len(users),
+            "total_sessions": len(sessions),
+            "cache_latency_ms": round(redis_latency_ms, 2)
+        }
+
+    except Exception as e:
+        logger.error(f"Error retrieving sessions: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # Health check endpoint
 @app.get("/health")
 def health_check():
