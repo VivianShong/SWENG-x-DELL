@@ -102,20 +102,7 @@ class TestDellLoyalCustomerRule:
 
         assert rule.evaluate(user_stats) is False
 
-    # Add to reducer tests
-    """
-    def test_case_insensitive_brand(self):
-        Should handle different brand case variations.
-        rule = DellLoyalCustomerRule()
-        events = [
-            {"brand": "DELL", "price": 699.99, "product_details": {"name": "Dell", "description": "test"}},
-            {"brand": "Dell", "price": 1299.99, "product_details": {"name": "Dell", "description": "test"}},
-            {"brand": "dell", "price": 1499.99, "product_details": {"name": "Dell", "description": "test"}},
-            {"brand": "dElL", "price": 579.99, "product_details": {"name": "Dell", "description": "test"}},
-        ]
 
-        assert rule.evaluate(events) is True
-    """
 
 class TestHighValueCustomerRule:
     """Tests for High Value Customer Rule: >=5 clicks on items >2000 euros."""
@@ -299,35 +286,6 @@ class TestGamerRule:
         }
 
         assert rule.evaluate(user_stats) is False
-
-    # TODO: Add to reducer tests instead
-    """
-    def test_case_insensitive_gaming_keyword(self):
-        Should detect 'gaming' keyword case-insensitively.
-        rule = GamerRule()
-        events = [
-            {"product_details": {"name": "test", "description": "GAMING desktop"}, "price": 2199.99, "brand": "alienware"},
-            {"product_details": {"name": "test", "description": "Gaming monitor"}, "price": 1199.99, "brand": "alienware"},
-            {"product_details": {"name": "test", "description": "gAmInG keyboard"}, "price": 99.99, "brand": "dell"},
-            {"product_details": {"name": "test", "description": "gaming mouse"}, "price": 79.99, "brand": "dell"},
-            {"product_details": {"name": "test", "description": "GaMiNg headset"}, "price": 149.99, "brand": "alienware"},
-        ]
-
-        assert rule.evaluate(events) is True
-
-    def test_gaming_in_middle_of_description(self):
-        Should detect 'gaming' keyword anywhere in description.
-        rule = GamerRule()
-        events = [
-            {"product_details": {"name": "test", "description": "High-performance gaming desktop for professionals"}, "price": 2199.99, "brand": "alienware"},
-            {"product_details": {"name": "test", "description": "Monitor with gaming features"}, "price": 1199.99, "brand": "alienware"},
-            {"product_details": {"name": "test", "description": "Professional gaming equipment"}, "price": 99.99, "brand": "dell"},
-            {"product_details": {"name": "test", "description": "Best gaming laptop available"}, "price": 2499.99, "brand": "alienware"},
-            {"product_details": {"name": "test", "description": "Ultimate gaming experience guaranteed"}, "price": 149.99, "brand": "alienware"},
-        ]
-
-        assert rule.evaluate(events) is True
-    """
 
     def test_empty_events(self):
         """Should return False for empty events list."""
