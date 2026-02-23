@@ -110,7 +110,49 @@ curl http://localhost:8010/summary/abc123
 
 ---
 
-### 4. GET /health
+### 4. GET /sessions
+**List all active user sessions with their summaries.**
+
+**Request:**
+```bash
+curl http://localhost:8010/sessions
+```
+
+**Response:**
+```json
+{
+  "users": [
+    {
+      "user_id": 12345,
+      "total_sessions": 2,
+      "sessions": [
+        {
+          "user_session": "abc123",
+          "user_id": 12345,
+          "personas": ["gamer", "high value customer"],
+          "total_personas": 2,
+          "statistics": {
+            "total_events": 8,
+            "brand_distribution": { "alienware": 5, "dell": 3 },
+            "category_distribution": { "electronics.desktop": 5, "electronics.laptop": 3 },
+            "total_product_value_viewed": 11679.92,
+            "high_value_products_viewed": 3,
+            "average_product_price": 1459.99
+          },
+          "last_updated": 1771255811.14
+        }
+      ]
+    }
+  ],
+  "total_users": 1,
+  "total_sessions": 2,
+  "cache_latency_ms": 1.23
+}
+```
+
+---
+
+### 5. GET /health
 **Health check endpoint.**
 
 **Request:**
