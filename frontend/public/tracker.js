@@ -39,6 +39,16 @@ console.log("[Tracker] Loaded");
       }
     });
 
+  function getProductById(id) {
+    toReturn = null;
+    productsData.forEach((item, index) => {
+      if (item["id"] == parseInt(id)) {
+        toReturn = item;
+      }
+    })
+    return toReturn;
+  }
+
   function emitProductViewEvent(product) {
     const event = {
       event_time: new Date().toISOString(),
@@ -75,6 +85,8 @@ console.log("[Tracker] Loaded");
 
         const productId = url.searchParams.get("id");
 
+        var productClicked = getProductById(parseInt(productId));
+
         emitEvent({
           event_time: new Date().toISOString(),
           event_type: "button_press",
@@ -84,6 +96,14 @@ console.log("[Tracker] Loaded");
             type: "click",
             target: target.id || target.className || target.tagName,
             product_id: productId ? parseInt(productId) : null
+          },
+          product_details: {
+            name: productClicked["name"],
+            description: productClicked["description"],
+            price: productClicked["price"],
+            brand: productClicked["brand"],
+            category: productClicked["product_category"],
+            category_code: productClicked["category_code"]
           }
         });
 
@@ -119,8 +139,12 @@ console.log("[Tracker] Loaded");
     if (!target) return;
 
     // ADD TO CART
-    const cartBtn = target.closest(".add-cart-btn");
+    const cartBtn = target.closest(".shopping-button-cart");
+    const urlParams = new URLSearchParams(window.location.search);
+    const productId = urlParams.get("id");
 
+    var productClicked = getProductById(parseInt(productId));
+    
     if (cartBtn) {
 
       const pid = cartBtn.dataset.productId
@@ -130,9 +154,17 @@ console.log("[Tracker] Loaded");
       const event = {
         event_time: new Date().toISOString(),
         event_type: "cart",
-        product_id: pid,
+        product_id: productId,
         user_id: parseInt(userId),
-        user_session: sessionId
+        user_session: sessionId,
+        product_details: {
+            name: productClicked["name"],
+            description: productClicked["description"],
+            price: productClicked["price"],
+            brand: productClicked["brand"],
+            category: productClicked["product_category"],
+            category_code: productClicked["category_code"]
+          }
       };
 
       sendEventToIngest(event);
@@ -141,7 +173,7 @@ console.log("[Tracker] Loaded");
     }
 
     // PURCHASE
-    const buyBtn = target.closest(".purchase-btn");
+    const buyBtn = target.closest(".shopping-button-purchase");
 
     if (buyBtn) {
 
@@ -152,9 +184,17 @@ console.log("[Tracker] Loaded");
       const event = {
         event_time: new Date().toISOString(),
         event_type: "buy",
-        product_id: pid,
+        product_id: productId,
         user_id: parseInt(userId),
-        user_session: sessionId
+        user_session: sessionId,
+        product_details: {
+            name: productClicked["name"],
+            description: productClicked["description"],
+            price: productClicked["price"],
+            brand: productClicked["brand"],
+            category: productClicked["product_category"],
+            category_code: productClicked["category_code"]
+          }
       };
 
       sendEventToIngest(event);
