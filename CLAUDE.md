@@ -228,6 +228,20 @@ All backend services communicate via `context-engine-network` Docker bridge netw
 
 Backend `.env` and `.env.local` files exist but specific variables not documented.
 
+## Project Structure Notes
+
+### Requirements Files
+- **Root `requirements.txt`**: All dependencies for local development and testing
+- **`ingest/requirements.txt`**: Only ingest service deps (FastAPI, Kafka client)
+- **`engine/python_requirements.txt`**: Only engine deps (Kafka client, Redis)
+
+**Why separate?** Each Docker service builds independently with minimal dependencies for lean containers.
+
+### Test Organization
+- All tests live in `backend/tests/` directory
+- Integration tests use naming pattern `test_integration*.py`
+- Unit tests for specific modules: `test_rules_engine.py`, `test_db.py`, etc.
+
 ## Common Development Workflow
 
 1. **Starting fresh:**
