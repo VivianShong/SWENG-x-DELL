@@ -315,7 +315,7 @@ export default function Dashboard() {
             <div className="stat-card">
               <div className="stat-card-icon">💰</div>
               <div className="stat-card-label">Avg. Product Price</div>
-              <div className="stat-card-value">{averagePrice ? `€${averagePrice}` : "—"}</div>
+              <div className="stat-card-value">{averagePrice ? `€${Number(averagePrice).toFixed(2)}` : "—"}</div>
               <div className="stat-card-sub">Per session</div>
             </div>
           </div>
@@ -331,7 +331,7 @@ export default function Dashboard() {
 
         {/* Personas */}
         <div className="section-card">
-          <div className="section-title"> User - {viewedUser}'s Personas</div>
+          <div className="section-title">User - {viewedUser}'s Personas</div>
           <div className="section-divider"></div>
           <div>
             {personas.length > 0
