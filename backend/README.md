@@ -26,16 +26,8 @@ Frontend Events → Ingestion Service → Kafka → Rules Engine → Redis
 ```bash
 cd backend
 
-# Start infrastructure (Kafka + Redis)
-docker-compose up -d kafka redis
-
-# Wait 10 seconds for Kafka to initialize
-
-# Start ingestion service
-docker-compose up -d ingest
-
-# Start rules engine
-docker-compose up -d engine
+# Start infrastructure (all)
+docker-compose up --build
 ```
 
 ### Verify Services
@@ -94,7 +86,12 @@ docker-compose up ingest
 
 # Terminal 4 - Engine
 docker-compose up engine
+
+# Terminal 5 - Mock data generator
+docker-compose up mock-data
 ```
+
+
 
 ### Rebuild After Code Changes
 
