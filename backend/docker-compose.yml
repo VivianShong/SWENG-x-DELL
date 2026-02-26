@@ -84,6 +84,7 @@ services:
     depends_on:
       - kafka
       - redis
+    restart: unless-stopped
 
   # --- REDUCER ---
   reducer:

@@ -82,6 +82,10 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         else:
             stats = {
                 "total_events": 0,
+                "event_count": 0,
+                "dell_clicks": 0,
+                "high_value_clicks": 0,
+                "gaming_clicks": 0,
                 "brand_distribution": {},
                 "category_distribution": {},
                 "total_product_value_viewed": 0,
@@ -91,10 +95,13 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
 
         # Increment stats with new event
         stats["total_events"] += 1
+        stats["event_count"] = stats["total_events"]
 
         # Update brand distribution
         brand = event.get("brand", "unknown")
         stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
+        if brand == "dell":
+            stats["dell_clicks"] = stats.get("dell_clicks", 0) + 1
 
         # Update category distribution
         category = event.get("category_code", "unknown")
@@ -105,6 +112,11 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         stats["total_product_value_viewed"] += price
         if price > 2000:
             stats["high_value_products_viewed"] += 1
+            stats["high_value_clicks"] = stats.get("high_value_clicks", 0) + 1
+
+        description = (event.get("product_details") or {}).get("description", "").lower()
+        if "gaming" in description or "gaming" in category.lower():
+            stats["gaming_clicks"] = stats.get("gaming_clicks", 0) + 1
 
         # Calculate average (derived field)
         stats["average_product_price"] = (
@@ -147,11 +159,16 @@ def process_event(event: dict) -> None:
         # Add event to rules engine
         rules_engine.add_event(event)
 
-        # Identify personas based on all events for this session
-        personas = rules_engine.identify_personas(user_session)
-
         # Update stats in Redis (incremental update)
-        update_user_stats_in_redis(user_session, event, personas)
+        update_user_stats_in_redis(user_session, event, set())
+
+        # Read updated stats and identify personas
+        updated_stats_raw = redis_client.hget(f"user:{user_session}", "stats")
+        user_stats = json.loads(updated_stats_raw) if updated_stats_raw else {}
+        personas = rules_engine.identify_personas(user_stats)
+
+        # Persist personas now that we have them
+        redis_client.hset(f"user:{user_session}", "personas", json.dumps(list(personas)))
 
         if personas:
             logger.info(f"Session {user_session}: Identified personas {personas}")
