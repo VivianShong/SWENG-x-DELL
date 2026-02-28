@@ -1,5 +1,6 @@
 """Rules engine consumer - processes events from Kafka and stores personas in Redis."""
 
+import hashlib
 import json
 import logging
 import os
@@ -7,6 +8,8 @@ import time
 from kafka import KafkaConsumer
 import redis
 from rules_engine import RulesEngine
+
+DEDUP_TTL_SECONDS = 86400  # 24 hours
 
 # Configure logging
 logging.basicConfig(
@@ -58,7 +61,7 @@ for attempt in range(1, 6):
             bootstrap_servers=kafka_server,
             value_deserializer=lambda m: json.loads(m.decode("utf-8")),
             auto_offset_reset="earliest",
-            enable_auto_commit=True,
+            enable_auto_commit=False,
             group_id="rules-engine-group"
         )
         logger.info("Successfully connected to Kafka")
@@ -69,6 +72,22 @@ for attempt in range(1, 6):
             time.sleep(2)
         else:
             raise Exception("Failed to connect to Kafka after 5 attempts")
+
+def event_fingerprint(event: dict) -> str:
+    """Return a deterministic fingerprint for an event."""
+    event_id = event.get("event_id")
+    if event_id:
+        return str(event_id)
+    key = f"{event.get('user_session')}:{event.get('event_type')}:{event.get('event_time')}:{event.get('product_id')}"
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def is_duplicate(fingerprint: str) -> bool:
+    """Return True if this event was already processed. Uses atomic SET NX."""
+    dedup_key = f"processed:{fingerprint}"
+    was_set = redis_client.set(dedup_key, "1", nx=True, ex=DEDUP_TTL_SECONDS)
+    return was_set is None
+
 
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
     """Incrementally update user stats in Redis."""
@@ -197,7 +216,13 @@ def main():
                 logger.info(f"Throughput: {throughput:.2f} events/sec ({event_count} events processed)")
 
             logger.info(f"Received event: {event}")
+            fingerprint = event_fingerprint(event)
+            if is_duplicate(fingerprint):
+                logger.info(f"Skipping duplicate event {fingerprint}")
+                consumer.commit()
+                continue
             process_event(event)
+            consumer.commit()
 
     except KeyboardInterrupt:
         logger.info("Shutting down rules engine...")
