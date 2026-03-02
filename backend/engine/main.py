@@ -7,6 +7,7 @@ import time
 from kafka import KafkaConsumer
 import redis
 from rules_engine import RulesEngine
+import psycopg2
 
 # Configure logging
 logging.basicConfig(
@@ -69,6 +70,32 @@ for attempt in range(1, 6):
             time.sleep(2)
         else:
             raise Exception("Failed to connect to Kafka after 5 attempts")
+
+# Connect to the PostgreSQL database
+postgres_password = os.getenv("POSTGRES_PASSWORD") or None
+postgresDB = None
+for attempt in range(1, 6):
+    try:
+        postgresDB = psycopg2.connect(
+            dbname="postgres",
+            user="postgres",
+            password=postgres_password,
+            host="localhost"
+        )
+        if postgresDB.connection == 0:
+            logger.info("Successfully connected to PostgreSQL")
+            break   
+        else:
+            raise Exception("Not connected to PostgreSQL!")
+    except Exception as e:
+        logger.error(f"PostgreSQL connection attempt {attempt}/5 failed: {e}")
+        if attempt < 5:
+            time.sleep(2)
+        else:
+            raise Exception("Failed to connect to PostgreSQL after 5 attempts")
+    
+postgreSQL_Cursor = postgresDB.cursor()
+
 
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
     """Incrementally update user stats in Redis."""

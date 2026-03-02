@@ -15,7 +15,21 @@ services:
     networks:
       - context-engine-network
 
-    
+  # Postgres is used for storing complete user features
+  postgres:
+    image: postgres:latest
+    restart: always
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+ 
+  adminer:
+    image: adminer:latest
+    restart: always
+    ports:
+      - 8080:8080
+  
 
   kafka:
     image: confluentinc/cp-kafka:7.8.0
@@ -84,6 +98,7 @@ services:
     depends_on:
       - kafka
       - redis
+      - postgres
     restart: unless-stopped
 
   # --- REDUCER ---
@@ -129,12 +144,14 @@ services:
     depends_on:
       - kafka
       - redis
+      - postgres
 
 
 volumes:
   cache:
     driver: local
   kafka_data:
+  pgdata:
 
 networks:
   context-engine-network:

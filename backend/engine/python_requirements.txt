@@ -7,6 +7,7 @@ pydantic-settings==2.1.0    # Settings management from .env
 # --- Database & Messaging (The Infrastructure) ---
 kafka-python-ng==2.2.0      # Client for Kafka/Redpanda (Note: use -ng for newer python versions)
 redis==5.0.1                # Redis client for storing personas
+psycopg2==2.9.11            # Python interface for PostgreSQL
 
 # --- Utilities ---
 requests==2.31.0            # Used by your Mock Script to send data
