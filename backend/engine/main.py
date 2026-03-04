@@ -1,6 +1,7 @@
 """Rules engine consumer - processes events from Kafka, stores personas in Redis,
 raw events and weighted user features in PostgreSQL."""
 
+import hashlib
 import json
 import logging
 import os
@@ -13,6 +14,9 @@ from kafka import KafkaConsumer
 from db import EVENT_WEIGHTS, init_schema, insert_raw_events, upsert_user_features
 from rules_engine import RulesEngine
 
+DEDUP_TTL_SECONDS = 86400  # 24 hours
+
+# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
@@ -62,8 +66,8 @@ for attempt in range(1, 11):
             bootstrap_servers=kafka_server,
             value_deserializer=lambda m: json.loads(m.decode("utf-8")),
             auto_offset_reset="earliest",
-            enable_auto_commit=True,
-            group_id="rules-engine-group",
+            enable_auto_commit=False,
+            group_id="rules-engine-group"
         )
         logger.info("Successfully connected to Kafka")
         break
@@ -119,6 +123,22 @@ def _build_empty_stats(user_id) -> dict:
         "high_value_products_viewed": 0,
         "user_id": user_id,
     }
+
+
+def event_fingerprint(event: dict) -> str:
+    """Return a deterministic fingerprint for an event."""
+    event_id = event.get("event_id")
+    if event_id:
+        return str(event_id)
+    key = f"{event.get('user_session')}:{event.get('event_type')}:{event.get('event_time')}:{event.get('product_id')}"
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def is_duplicate(fingerprint: str) -> bool:
+    """Return True if this event was already processed. Uses atomic SET NX."""
+    dedup_key = f"processed:{fingerprint}"
+    was_set = redis_client.set(dedup_key, "1", nx=True, ex=DEDUP_TTL_SECONDS)
+    return was_set is None
 
 
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
@@ -283,7 +303,12 @@ def main():
 
             for messages in records.values():
                 for message in messages:
-                    batch.append(message.value)
+                    event = message.value
+                    fingerprint = event_fingerprint(event)
+                    if is_duplicate(fingerprint):
+                        logger.info("Skipping duplicate event %s", fingerprint)
+                        continue
+                    batch.append(event)
 
             now = time.time()
             batch_ready = len(batch) >= BATCH_SIZE
@@ -294,7 +319,7 @@ def main():
                 total_processed += len(batch)
                 batch = []
                 last_flush = now
-
+                consumer.commit()
                 logger.info("Total events processed so far: %d", total_processed)
 
     except KeyboardInterrupt:
