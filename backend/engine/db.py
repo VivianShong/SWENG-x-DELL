@@ -1,0 +1,319 @@
+"""PostgreSQL helpers: schema init, raw event storage, and user feature upserts.
+
+user_features is a strictly flat, numerical matrix — one row per user_session,
+one column per category interest score + one column per category event-type count +
+aggregated behavioural columns.  No JSON, no arrays, no text.
+
+Known product categories (from frontend/public/data/items.json):
+    electronics.accessories
+    electronics.desktop
+    electronics.laptop
+    electronics.monitor
+    electronics.server
+    electronics.workstation
+
+Column naming convention:
+    interest_<slug>          — weighted interest score (view*1 + cart*5 + purchase*10)
+    view_<slug>              — raw view count
+    cart_<slug>              — raw cart count
+    purchase_<slug>          — raw purchase count
+
+where <slug> = category_code with '.' replaced by '_'.
+
+Aggregated (session-level) columns:
+    total_events             — total number of events
+    total_view_events        — total view events
+    total_cart_events        — total cart events
+    total_purchase_events    — total purchase events
+    dell_click_count         — events where brand == 'dell'
+    high_value_click_count   — events where price > 2000
+    gaming_click_count       — events whose product_details.description contains 'gaming'
+    avg_price                — mean price across all events in this session
+"""
+
+import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+EVENT_WEIGHTS = {"view": 1, "cart": 5, "purchase": 10, "buy": 10}
+
+# ---------------------------------------------------------------------------
+# Canonical category list — extend here when new categories are added
+# ---------------------------------------------------------------------------
+KNOWN_CATEGORIES: list[str] = [
+    "electronics.accessories",
+    "electronics.desktop",
+    "electronics.laptop",
+    "electronics.monitor",
+    "electronics.server",
+    "electronics.workstation",
+]
+
+# SQL column name for a category code
+def _slug(category_code: str) -> str:
+    return category_code.replace(".", "_").replace("-", "_")
+
+
+# ---------------------------------------------------------------------------
+# Schema
+# ---------------------------------------------------------------------------
+
+def _category_columns_ddl() -> str:
+    """Generate DDL fragments for every known category."""
+    lines = []
+    for cat in KNOWN_CATEGORIES:
+        s = _slug(cat)
+        lines += [
+            f"    interest_{s}     NUMERIC(12,2) NOT NULL DEFAULT 0,",
+            f"    view_{s}         INTEGER       NOT NULL DEFAULT 0,",
+            f"    cart_{s}         INTEGER       NOT NULL DEFAULT 0,",
+            f"    purchase_{s}     INTEGER       NOT NULL DEFAULT 0,",
+        ]
+    return "\n".join(lines)
+
+
+_SCHEMA_SQL = f"""
+CREATE TABLE IF NOT EXISTS raw_events (
+    id            SERIAL PRIMARY KEY,
+    event_time    TIMESTAMPTZ  NOT NULL,
+    event_type    VARCHAR(50)  NOT NULL,
+    user_id       BIGINT       NOT NULL,
+    user_session  VARCHAR(255) NOT NULL,
+    product_id    INTEGER,
+    brand         VARCHAR(100),
+    price         NUMERIC(10,2),
+    category_code VARCHAR(255),
+    product_name  TEXT,
+    raw_payload   JSONB        NOT NULL,
+    ingested_at   TIMESTAMPTZ  DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_features (
+    user_session              VARCHAR(255) NOT NULL PRIMARY KEY,
+    user_id                   BIGINT       NOT NULL,
+    total_events              INTEGER      NOT NULL DEFAULT 0,
+    total_view_events         INTEGER      NOT NULL DEFAULT 0,
+    total_cart_events         INTEGER      NOT NULL DEFAULT 0,
+    total_purchase_events     INTEGER      NOT NULL DEFAULT 0,
+    dell_click_count          INTEGER      NOT NULL DEFAULT 0,
+    high_value_click_count    INTEGER      NOT NULL DEFAULT 0,
+    gaming_click_count        INTEGER      NOT NULL DEFAULT 0,
+    avg_price                 NUMERIC(12,4) NOT NULL DEFAULT 0,
+    total_price               NUMERIC(14,2) NOT NULL DEFAULT 0,
+{_category_columns_ddl()}
+    last_updated              TIMESTAMPTZ  DEFAULT NOW()
+);
+"""
+
+
+def _user_features_needs_migration(conn) -> bool:
+    """Return True if user_features exists but lacks the new flat columns."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name   = 'user_features'
+              AND column_name  = 'total_events'
+        """)
+        return cur.fetchone() is None
+
+
+def init_schema(conn) -> None:
+    """Create tables if they don't exist; migrate user_features if schema is stale."""
+    if _user_features_needs_migration(conn):
+        logger.warning("user_features has old schema — dropping and recreating")
+        with conn.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS user_features")
+        conn.commit()
+
+    with conn.cursor() as cur:
+        cur.execute(_SCHEMA_SQL)
+    conn.commit()
+    logger.info("PostgreSQL schema initialised")
+
+
+# ---------------------------------------------------------------------------
+# Raw events
+# ---------------------------------------------------------------------------
+
+def insert_raw_events(conn, events: list) -> None:
+    """Bulk-insert a batch of raw events."""
+    if not events:
+        return
+
+    rows = []
+    for event in events:
+        product_details = event.get("product_details") or {}
+        rows.append((
+            event.get("event_time"),
+            event.get("event_type", "unknown"),
+            event.get("user_id"),
+            event.get("user_session"),
+            event.get("product_id"),
+            event.get("brand"),
+            event.get("price"),
+            event.get("category_code"),
+            product_details.get("name"),
+            json.dumps(event),
+        ))
+
+    sql = """
+        INSERT INTO raw_events
+            (event_time, event_type, user_id, user_session,
+             product_id, brand, price, category_code, product_name, raw_payload)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    with conn.cursor() as cur:
+        cur.executemany(sql, rows)
+    conn.commit()
+    logger.info("Inserted %d raw events into PostgreSQL", len(events))
+
+
+# ---------------------------------------------------------------------------
+# User features (flat numerical matrix)
+# ---------------------------------------------------------------------------
+
+def _empty_agg(user_id) -> dict:
+    agg = {
+        "user_id": user_id,
+        "total_events": 0,
+        "total_view_events": 0,
+        "total_cart_events": 0,
+        "total_purchase_events": 0,
+        "dell_click_count": 0,
+        "high_value_click_count": 0,
+        "gaming_click_count": 0,
+        "total_price": 0.0,
+    }
+    for cat in KNOWN_CATEGORIES:
+        s = _slug(cat)
+        agg[f"interest_{s}"] = 0.0
+        agg[f"view_{s}"] = 0
+        agg[f"cart_{s}"] = 0
+        agg[f"purchase_{s}"] = 0
+    return agg
+
+
+def upsert_user_features(conn, events: list) -> None:
+    """Aggregate events into the flat user_features matrix and upsert by user_session."""
+    if not events:
+        return
+
+    # Aggregate per user_session
+    sessions: dict[str, dict] = {}
+
+    for event in events:
+        session = event.get("user_session")
+        if not session:
+            continue
+
+        if session not in sessions:
+            sessions[session] = _empty_agg(event.get("user_id"))
+
+        agg = sessions[session]
+        agg["user_id"] = event.get("user_id")  # keep latest
+
+        event_type = event.get("event_type", "view")
+        weight = EVENT_WEIGHTS.get(event_type, 1)
+        price = float(event.get("price") or 0)
+        brand = (event.get("brand") or "").lower()
+        category = event.get("category_code") or ""
+        description = (event.get("product_details") or {}).get("description", "").lower()
+
+        agg["total_events"] += 1
+        agg["total_price"] += price
+
+        is_purchase = event_type in ("purchase", "buy")
+
+        if event_type == "view":
+            agg["total_view_events"] += 1
+        elif event_type == "cart":
+            agg["total_cart_events"] += 1
+        elif is_purchase:
+            agg["total_purchase_events"] += 1
+
+        if brand == "dell":
+            agg["dell_click_count"] += 1
+        if price > 2000:
+            agg["high_value_click_count"] += 1
+        if "gaming" in description or "gaming" in category.lower():
+            agg["gaming_click_count"] += 1
+
+        if category in KNOWN_CATEGORIES:
+            s = _slug(category)
+            agg[f"interest_{s}"] += weight
+            if event_type == "view":
+                agg[f"view_{s}"] += 1
+            elif event_type == "cart":
+                agg[f"cart_{s}"] += 1
+            elif is_purchase:
+                agg[f"purchase_{s}"] += 1
+
+    if not sessions:
+        return
+
+    # Build column lists dynamically from known categories
+    cat_interest_cols = [f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES]
+    cat_view_cols     = [f"view_{_slug(c)}"     for c in KNOWN_CATEGORIES]
+    cat_cart_cols     = [f"cart_{_slug(c)}"     for c in KNOWN_CATEGORIES]
+    cat_purchase_cols = [f"purchase_{_slug(c)}" for c in KNOWN_CATEGORIES]
+    cat_cols = cat_interest_cols + cat_view_cols + cat_cart_cols + cat_purchase_cols
+
+    base_cols = [
+        "user_session", "user_id",
+        "total_events", "total_view_events", "total_cart_events", "total_purchase_events",
+        "dell_click_count", "high_value_click_count", "gaming_click_count",
+        "total_price",
+    ]
+    all_cols = base_cols + cat_cols
+
+    # ON CONFLICT: increment every numerical column
+    update_fragments = [
+        "user_id = EXCLUDED.user_id",
+        "total_events          = user_features.total_events          + EXCLUDED.total_events",
+        "total_view_events     = user_features.total_view_events     + EXCLUDED.total_view_events",
+        "total_cart_events     = user_features.total_cart_events     + EXCLUDED.total_cart_events",
+        "total_purchase_events = user_features.total_purchase_events + EXCLUDED.total_purchase_events",
+        "dell_click_count      = user_features.dell_click_count      + EXCLUDED.dell_click_count",
+        "high_value_click_count= user_features.high_value_click_count+ EXCLUDED.high_value_click_count",
+        "gaming_click_count    = user_features.gaming_click_count    + EXCLUDED.gaming_click_count",
+        "total_price           = user_features.total_price           + EXCLUDED.total_price",
+        # avg_price recomputed from running totals
+        "avg_price = (user_features.total_price + EXCLUDED.total_price)"
+        " / NULLIF(user_features.total_events + EXCLUDED.total_events, 0)",
+        "last_updated = NOW()",
+    ]
+    for col in cat_cols:
+        update_fragments.append(
+            f"{col} = user_features.{col} + EXCLUDED.{col}"
+        )
+
+    cols_sql    = ", ".join(all_cols) + ", avg_price"
+    values_sql  = ", ".join(["%s"] * len(all_cols)) + ", %s"
+    update_sql  = ",\n            ".join(update_fragments)
+
+    sql = f"""
+        INSERT INTO user_features ({cols_sql}, last_updated)
+        VALUES ({values_sql}, NOW())
+        ON CONFLICT (user_session) DO UPDATE SET
+            {update_sql}
+    """
+
+    rows = []
+    for session, agg in sessions.items():
+        avg_price = agg["total_price"] / agg["total_events"] if agg["total_events"] else 0.0
+        row = [session, agg["user_id"],
+               agg["total_events"], agg["total_view_events"],
+               agg["total_cart_events"], agg["total_purchase_events"],
+               agg["dell_click_count"], agg["high_value_click_count"],
+               agg["gaming_click_count"], agg["total_price"]]
+        for col in cat_cols:
+            row.append(agg[col])
+        row.append(avg_price)  # for INSERT avg_price value
+        rows.append(row)
+
+    with conn.cursor() as cur:
+        cur.executemany(sql, rows)
+    conn.commit()
+    logger.info("Upserted user_features for %d sessions", len(rows))
