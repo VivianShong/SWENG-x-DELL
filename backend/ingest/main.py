@@ -68,6 +68,90 @@ except Exception as e:
     logger.error(f"Failed to connect to Redis: {e}")
     redis_client = None
 
+# ---------------------------------------------------------------------------
+# Cluster summary helpers
+# ---------------------------------------------------------------------------
+
+_KNOWN_CATEGORIES = [
+    "electronics.accessories", "electronics.desktop", "electronics.laptop",
+    "electronics.monitor", "electronics.server", "electronics.workstation",
+]
+
+def _cat_slug(cat: str) -> str:
+    return cat.replace(".", "_").replace("-", "_")
+
+_INTEREST_COLS = [f"interest_{_cat_slug(c)}" for c in _KNOWN_CATEGORIES]
+
+
+def _compute_cluster_summaries(cur) -> dict:
+    """Return per-cluster summaries: top categories, brands, price tier."""
+    # Load baselines for normalisation
+    cur.execute("SELECT feature_name, p99_value FROM feature_baselines")
+    baselines = {r[0]: float(r[1]) for r in cur.fetchall()}
+
+    interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in _INTEREST_COLS)
+    cur.execute(f"""
+        SELECT
+            uc.cluster_id,
+            AVG(uf.avg_price) AS avg_price,
+            AVG(uf.dell_click_count::float   / NULLIF(uf.total_events::float, 0)) AS dell_affinity,
+            AVG(uf.gaming_click_count::float / NULLIF(uf.total_events::float, 0)) AS gaming_affinity,
+            {interest_sql}
+        FROM user_clusters uc
+        JOIN user_features uf ON uc.user_session = uf.user_session
+        GROUP BY uc.cluster_id
+        ORDER BY uc.cluster_id
+    """)
+    col_names = [d[0] for d in cur.description]
+    summaries: Dict[str, Any] = {}
+
+    for row in cur.fetchall():
+        cd = dict(zip(col_names, row))
+        cid = str(cd["cluster_id"])
+
+        # Top categories — normalise by p99 baseline, keep those with score > 0
+        cat_scores = []
+        for col, cat in zip(_INTEREST_COLS, _KNOWN_CATEGORIES):
+            raw = float(cd.get(col) or 0)
+            baseline = max(float(baselines.get(col) or 1), 1e-9)
+            score = round(min(raw / baseline, 1.0), 2)
+            if score > 0:
+                cat_scores.append([cat, score])
+        cat_scores.sort(key=lambda x: x[1], reverse=True)
+
+        # Top brands — dell affinity and gaming affinity
+        top_brands = []
+        dell = round(min(float(cd.get("dell_affinity") or 0), 1.0), 2)
+        gaming = round(min(float(cd.get("gaming_affinity") or 0), 1.0), 2)
+        if dell > 0.05:
+            top_brands.append(["dell", dell])
+        if gaming > 0.05:
+            top_brands.append(["gaming", gaming])
+        top_brands.sort(key=lambda x: x[1], reverse=True)
+
+        # Price tier
+        avg_price = float(cd.get("avg_price") or 0)
+        baseline_price = max(float(baselines.get("avg_price") or 1500), 1e-9)
+        price_score = round(min(avg_price / baseline_price, 1.0), 2)
+        if avg_price < 500:
+            tier = "budget"
+        elif avg_price < 1500:
+            tier = "mid-range"
+        elif avg_price < 3000:
+            tier = "premium"
+        else:
+            tier = "enterprise"
+        top_price_tiers = [[tier, price_score]] if avg_price > 0 else []
+
+        summaries[cid] = {
+            "top_categories": cat_scores[:3],
+            "top_brands": top_brands,
+            "top_price_tiers": top_price_tiers,
+        }
+
+    return summaries
+
+
 # Read-only PostgreSQL connection for serving cluster/dashboard data
 _pg_host = os.getenv("POSTGRES_HOST", "postgres")
 _pg_user = os.getenv("POSTGRES_USER", "postgres")
@@ -308,7 +392,7 @@ def get_clusters():
             rows = cur.fetchall()
 
         if not rows:
-            return {"points": [], "total_users": 0, "n_clusters": 0, "cluster_sizes": {}}
+            return {"points": [], "total_users": 0, "n_clusters": 0, "cluster_sizes": {}, "cluster_summaries": {}}
 
         points = [
             {"user_session": r[0], "cluster_id": r[1], "pc1": float(r[2] or 0), "pc2": float(r[3] or 0)}
@@ -320,11 +404,19 @@ def get_clusters():
             key = str(p["cluster_id"])
             cluster_sizes[key] = cluster_sizes.get(key, 0) + 1
 
+        try:
+            with pg_client.cursor() as summary_cur:
+                summaries = _compute_cluster_summaries(summary_cur)
+        except Exception as summary_err:
+            logger.warning("Could not compute cluster summaries: %s", summary_err)
+            summaries = {}
+
         return {
             "points": points,
             "total_users": len(points),
             "n_clusters": len(cluster_sizes),
             "cluster_sizes": cluster_sizes,
+            "cluster_summaries": summaries,
         }
     except HTTPException:
         raise

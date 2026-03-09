@@ -22,11 +22,18 @@ interface ClusterPoint {
   pc2: number;
 }
 
+interface ClusterSummary {
+  top_categories: [string, number][];
+  top_brands: [string, number][];
+  top_price_tiers: [string, number][];
+}
+
 interface ClustersResponse {
   points: ClusterPoint[];
   total_users: number;
   n_clusters: number;
   cluster_sizes: Record<string, number>;
+  cluster_summaries: Record<string, ClusterSummary>;
 }
 
 interface Tooltip {
@@ -185,9 +192,39 @@ export default function ClustersPage() {
   );
 }
 
+function SummaryRow({ label, items, color }: { label: string; items: [string, number][]; color: string }) {
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+      <span style={{ color: "#a0aab4", minWidth: 88, flexShrink: 0 }}>{label}:</span>
+      {items.length === 0 ? (
+        <span style={{ color: "#d0d8e4" }}>—</span>
+      ) : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {items.map(([name, score]) => (
+            <span
+              key={name}
+              style={{
+                background: color + "18",
+                border: `1px solid ${color}44`,
+                color: "#0d1b2a",
+                borderRadius: 4,
+                padding: "1px 6px",
+                fontSize: "0.75rem",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {name} <span style={{ color, fontWeight: 600 }}>{score.toFixed(2)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ClusterContent({ data }: { data: ClustersResponse }) {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
-  const { points, total_users, n_clusters, cluster_sizes } = data;
+  const { points, total_users, n_clusters, cluster_sizes, cluster_summaries } = data;
   const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
 
   const pc1s = points.map((p) => p.pc1);
@@ -314,30 +351,43 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
             </svg>
           </div>
 
-          {/* Legend */}
-          <div style={{ minWidth: 200, flex: 1 }}>
+          {/* Legend + summaries */}
+          <div style={{ minWidth: 260, flex: 1 }}>
             <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1.4px", color: "#0076CE", fontWeight: 600, marginBottom: 14 }}>
               Cluster Breakdown
             </div>
+
             {clusterIds.map((id) => {
               const color = CLUSTER_COLORS[id % CLUSTER_COLORS.length];
               const size = cluster_sizes[String(id)] ?? 0;
               const pct = total_users > 0 ? Math.round((size / total_users) * 100) : 0;
+              const summary = cluster_summaries[String(id)];
               return (
-                <div key={id} className="legend-row">
-                  <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                  <span style={{ fontWeight: 500, color: "#0d1b2a", minWidth: 68 }}>Cluster {id}</span>
-                  <div className="legend-bar-bg">
-                    <div className="legend-bar-fill" style={{ width: `${pct}%`, backgroundColor: color }} />
+                <div key={id} style={{ marginBottom: 14, border: "1px solid #e8ecf0", borderRadius: 10, overflow: "hidden" }}>
+                  {/* Cluster header row */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "#f8fafc" }}>
+                    <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
+                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1 }}>Cluster {id}</span>
+                    <div style={{ width: 80, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+                      <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
+                    </div>
+                    <span style={{ color: "#8a97a8", fontSize: "0.8rem", whiteSpace: "nowrap" }}>{size} ({pct}%)</span>
                   </div>
-                  <span className="legend-pct">{size} ({pct}%)</span>
+
+                  {/* Summary rows */}
+                  {summary && (
+                    <div style={{ padding: "10px 14px", fontSize: "0.78rem", color: "#4a5568", display: "flex", flexDirection: "column", gap: 6 }}>
+                      <SummaryRow label="Top categories" items={summary.top_categories} color={color} />
+                      <SummaryRow label="Top brands" items={summary.top_brands} color={color} />
+                      <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} />
+                    </div>
+                  )}
                 </div>
               );
             })}
 
-            <div style={{ marginTop: 24, padding: "14px 18px", background: "#f8fafc", borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.82rem", color: "#6b7a8d", lineHeight: 1.6 }}>
-              Axes show the first two principal components of the normalised feature matrix.
-              Baselines (p99) are recalculated monthly to exclude bot traffic.
+            <div style={{ marginTop: 8, padding: "12px 14px", background: "#f8fafc", borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.78rem", color: "#6b7a8d", lineHeight: 1.6 }}>
+              Scores are normalised by monthly p99 baselines to exclude bot traffic.
             </div>
           </div>
         </div>
