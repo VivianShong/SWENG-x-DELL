@@ -5,12 +5,14 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 
 import psycopg2
 import redis
 from kafka import KafkaConsumer
 
+import clustering
 from db import EVENT_WEIGHTS, init_schema, insert_raw_events, upsert_user_features
 from rules_engine import RulesEngine
 
@@ -103,6 +105,53 @@ for attempt in range(1, 6):
             raise RuntimeError("Failed to connect to PostgreSQL after 5 attempts") from exc
 
 init_schema(pg_conn)
+
+# ---------------------------------------------------------------------------
+# Clustering scheduler
+# ---------------------------------------------------------------------------
+
+# In-memory baselines shared between the main thread and the clustering
+# background thread.  Python GIL makes dict assignment atomic enough here.
+_baselines: dict = clustering.load_baselines(pg_conn)
+logger.info("Loaded %d baselines from DB", len(_baselines))
+
+_pg_conn_params = dict(
+    dbname=postgres_db,
+    user=postgres_user,
+    password=postgres_password,
+    host=postgres_host,
+)
+
+
+def _clustering_job() -> None:
+    """Recalculate baselines (if stale) then run K-means. Reschedules itself daily."""
+    global _baselines
+    try:
+        conn = psycopg2.connect(**_pg_conn_params)
+        try:
+            if clustering.baselines_are_stale(conn):
+                logger.info("Baselines are stale — recalculating (monthly job)")
+                new_baselines = clustering.calculate_baselines(conn)
+                if new_baselines:
+                    _baselines = new_baselines
+            elif not _baselines:
+                _baselines = clustering.load_baselines(conn)
+            clustering.run_kmeans(conn, _baselines)
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.error("Clustering job failed: %s", exc)
+    finally:
+        t = threading.Timer(86400, _clustering_job)
+        t.daemon = True
+        t.start()
+
+
+# First run after 60 s (let the consumer warm up), then every 24 h
+_initial_timer = threading.Timer(60, _clustering_job)
+_initial_timer.daemon = True
+_initial_timer.start()
+logger.info("Clustering scheduler started (first run in 60 s, then every 24 h)")
 
 
 # ---------------------------------------------------------------------------

@@ -74,6 +74,18 @@ def _category_columns_ddl() -> str:
 
 
 _SCHEMA_SQL = f"""
+CREATE TABLE IF NOT EXISTS feature_baselines (
+    feature_name  VARCHAR(100)  NOT NULL PRIMARY KEY,
+    p99_value     NUMERIC(20,6) NOT NULL,
+    calculated_at TIMESTAMPTZ   DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_clusters (
+    user_session  VARCHAR(255) NOT NULL PRIMARY KEY,
+    cluster_id    INTEGER      NOT NULL,
+    clustered_at  TIMESTAMPTZ  DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS raw_events (
     id            SERIAL PRIMARY KEY,
     event_time    TIMESTAMPTZ  NOT NULL,
