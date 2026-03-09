@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import logging
 import redis
+import psycopg2
 import dotenv
 
 # Show logs in the Docker console so we can see events coming through
@@ -66,6 +67,21 @@ try:
 except Exception as e:
     logger.error(f"Failed to connect to Redis: {e}")
     redis_client = None
+
+# Read-only PostgreSQL connection for serving cluster/dashboard data
+_pg_host = os.getenv("POSTGRES_HOST", "postgres")
+_pg_user = os.getenv("POSTGRES_USER", "postgres")
+_pg_password = os.getenv("POSTGRES_PASSWORD") or None
+_pg_db = os.getenv("POSTGRES_DB", "postgres")
+
+try:
+    pg_client = psycopg2.connect(
+        host=_pg_host, dbname=_pg_db, user=_pg_user, password=_pg_password
+    )
+    logger.info("Connected to PostgreSQL at %s", _pg_host)
+except Exception as e:
+    logger.error("Failed to connect to PostgreSQL: %s", e)
+    pg_client = None
 
 # Receives events from the frontend and forwards them to Kafka
 @app.post("/events")
@@ -268,6 +284,52 @@ def get_sessions():
 
     except Exception as e:
         logger.error(f"Error retrieving sessions: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# GET endpoint to return PCA-reduced cluster assignments for dashboard visualisation
+@app.get("/clusters")
+def get_clusters():
+    """Return all user cluster assignments with PCA 2D coordinates."""
+    if not pg_client:
+        raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
+
+    try:
+        # Reconnect if the connection was lost
+        if pg_client.closed:
+            raise HTTPException(status_code=503, detail="PostgreSQL connection closed")
+
+        with pg_client.cursor() as cur:
+            cur.execute("""
+                SELECT user_session, cluster_id, pc1, pc2
+                FROM user_clusters
+                ORDER BY cluster_id, user_session
+            """)
+            rows = cur.fetchall()
+
+        if not rows:
+            return {"points": [], "total_users": 0, "n_clusters": 0, "cluster_sizes": {}}
+
+        points = [
+            {"user_session": r[0], "cluster_id": r[1], "pc1": float(r[2] or 0), "pc2": float(r[3] or 0)}
+            for r in rows
+        ]
+
+        cluster_sizes: Dict[str, int] = {}
+        for p in points:
+            key = str(p["cluster_id"])
+            cluster_sizes[key] = cluster_sizes.get(key, 0) + 1
+
+        return {
+            "points": points,
+            "total_users": len(points),
+            "n_clusters": len(cluster_sizes),
+            "cluster_sizes": cluster_sizes,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error fetching clusters: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 

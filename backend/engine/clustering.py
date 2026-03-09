@@ -13,6 +13,7 @@ import os
 
 import numpy as np
 from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
 
 from db import KNOWN_CATEGORIES, _slug
 
@@ -134,11 +135,24 @@ def run_kmeans(conn, baselines: dict) -> None:
     km = KMeans(n_clusters=N_CLUSTERS, random_state=42, n_init=10)
     labels = km.fit_predict(X).tolist()
 
+    # PCA to 2D for visualisation (always on the same normalised matrix)
+    n_components = min(2, X.shape[1], X.shape[0])
+    pca = PCA(n_components=n_components, random_state=42)
+    coords = pca.fit_transform(X)
+    # Pad to 2 columns if data has fewer dimensions than 2
+    if coords.shape[1] < 2:
+        coords = np.hstack([coords, np.zeros((len(coords), 2 - coords.shape[1]))])
+
+    rows = [
+        (session, label, float(pc1), float(pc2))
+        for session, label, (pc1, pc2) in zip(sessions, labels, coords)
+    ]
+
     with conn.cursor() as cur:
         cur.execute("DELETE FROM user_clusters")
         cur.executemany(
-            "INSERT INTO user_clusters (user_session, cluster_id) VALUES (%s, %s)",
-            list(zip(sessions, labels)),
+            "INSERT INTO user_clusters (user_session, cluster_id, pc1, pc2) VALUES (%s, %s, %s, %s)",
+            rows,
         )
     conn.commit()
-    logger.info("K-means complete: %d users → %d clusters", len(sessions), N_CLUSTERS)
+    logger.info("K-means + PCA complete: %d users → %d clusters", len(sessions), N_CLUSTERS)

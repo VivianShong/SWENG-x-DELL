@@ -273,9 +273,27 @@ export default function Dashboard() {
           <span className="dell-logo-dot">D</span>
           Dell User Context Engine
         </div>
-        <button className="btn-info-toggle" onClick={() => setShowModal(true)}>
-          ℹ Engine Info
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <a
+            href="/clusters"
+            style={{
+              background: "#f0f7ff",
+              border: "1px solid #c8e0f5",
+              borderRadius: 50,
+              padding: "9px 20px",
+              color: "#0076CE",
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              textDecoration: "none",
+              fontFamily: "'Inter', sans-serif",
+            }}
+          >
+            🗺️ View Clusters
+          </a>
+          <button className="btn-info-toggle" onClick={() => setShowModal(true)}>
+            ℹ Engine Info
+          </button>
+        </div>
       </nav>
 
       <div className="dashboard-wrapper">

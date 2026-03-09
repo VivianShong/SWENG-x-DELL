@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS feature_baselines (
 CREATE TABLE IF NOT EXISTS user_clusters (
     user_session  VARCHAR(255) NOT NULL PRIMARY KEY,
     cluster_id    INTEGER      NOT NULL,
+    pc1           NUMERIC(10,6),
+    pc2           NUMERIC(10,6),
     clustered_at  TIMESTAMPTZ  DEFAULT NOW()
 );
 
@@ -141,6 +143,12 @@ def init_schema(conn) -> None:
 
     with conn.cursor() as cur:
         cur.execute(_SCHEMA_SQL)
+        # Add pc1/pc2 to user_clusters if migrating from an older schema
+        cur.execute("""
+            ALTER TABLE user_clusters
+                ADD COLUMN IF NOT EXISTS pc1 NUMERIC(10,6),
+                ADD COLUMN IF NOT EXISTS pc2 NUMERIC(10,6)
+        """)
     conn.commit()
     logger.info("PostgreSQL schema initialised")
 

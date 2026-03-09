@@ -1,0 +1,347 @@
+"use client"
+
+import { useEffect, useState } from "react";
+
+const API_BASE = "http://localhost:8010";
+
+const CLUSTER_COLORS = [
+  "#0076CE", // Dell blue
+  "#ef4444", // red
+  "#10b981", // green
+  "#f59e0b", // amber
+  "#8b5cf6", // violet
+  "#06b6d4", // cyan
+  "#f97316", // orange
+  "#ec4899", // pink
+];
+
+interface ClusterPoint {
+  user_session: string;
+  cluster_id: number;
+  pc1: number;
+  pc2: number;
+}
+
+interface ClustersResponse {
+  points: ClusterPoint[];
+  total_users: number;
+  n_clusters: number;
+  cluster_sizes: Record<string, number>;
+}
+
+interface Tooltip {
+  svgX: number;
+  svgY: number;
+  point: ClusterPoint;
+}
+
+const SVG_W = 620;
+const SVG_H = 460;
+const PAD = 52;
+
+function mapRange(v: number, dMin: number, dMax: number, rMin: number, rMax: number): number {
+  return rMin + ((v - dMin) / (dMax - dMin || 1)) * (rMax - rMin);
+}
+
+export default function ClustersPage() {
+  const [data, setData] = useState<ClustersResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/clusters`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json() as Promise<ClustersResponse>;
+      })
+      .then(setData)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <>
+      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+      <style>{`
+        * { font-family: 'Inter', sans-serif; }
+        body { background-color: #f5f7fa; color: #1a1a2e; }
+        .navbar-custom {
+          background: #ffffff;
+          padding: 14px 32px;
+          box-shadow: 0 1px 12px rgba(0,0,0,0.08);
+          display: flex; align-items: center; justify-content: space-between;
+        }
+        .navbar-brand-text {
+          font-weight: 700; font-size: 1.2rem; color: #0076CE;
+          display: flex; align-items: center; gap: 10px;
+        }
+        .dell-logo-dot {
+          width: 28px; height: 28px; background: #0076CE; border-radius: 50%;
+          display: inline-flex; align-items: center; justify-content: center;
+          color: white; font-size: 0.75rem; font-weight: 800;
+        }
+        .back-link {
+          color: #0076CE; font-size: 0.88rem; font-weight: 600;
+          text-decoration: none; display: flex; align-items: center; gap: 6px;
+        }
+        .back-link:hover { opacity: 0.75; color: #0076CE; }
+        .dashboard-wrapper { padding: 40px 48px; max-width: 1200px; margin: 0 auto; }
+        .page-title { font-weight: 700; font-size: 1.9rem; color: #0d1b2a; margin-bottom: 4px; }
+        .page-subtitle { color: #8a97a8; font-size: 0.9rem; margin-bottom: 36px; }
+        .stat-card {
+          background: #ffffff; border: 1px solid #e8ecf0; border-radius: 14px;
+          padding: 24px 28px; transition: box-shadow 0.2s, transform 0.2s; height: 100%;
+        }
+        .stat-card:hover { box-shadow: 0 6px 24px rgba(0,118,206,0.12); transform: translateY(-2px); }
+        .stat-card-icon {
+          width: 42px; height: 42px; border-radius: 10px; background: #EBF5FF;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 1.2rem; margin-bottom: 16px;
+        }
+        .stat-card-label {
+          font-size: 0.72rem; text-transform: uppercase; letter-spacing: 1.4px;
+          color: #0076CE; font-weight: 600; margin-bottom: 8px;
+        }
+        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: #0d1b2a; }
+        .stat-card-sub { font-size: 0.82rem; color: #a0aab4; margin-top: 4px; }
+        .section-card {
+          background: #ffffff; border: 1px solid #e8ecf0; border-radius: 14px;
+          padding: 28px 32px; margin-bottom: 20px;
+        }
+        .section-title {
+          font-weight: 600; font-size: 1rem; color: #0d1b2a; margin-bottom: 18px;
+          display: flex; align-items: center; gap: 10px;
+        }
+        .section-divider {
+          height: 2px; background: linear-gradient(90deg, #0076CE, transparent);
+          margin-bottom: 24px; border-radius: 2px;
+        }
+        .legend-row {
+          display: flex; align-items: center; gap: 10px; padding: 8px 0;
+          border-bottom: 1px solid #f0f4f8; font-size: 0.88rem;
+        }
+        .legend-row:last-child { border-bottom: none; }
+        .legend-bar-bg { flex: 1; height: 6px; background: #f0f4f8; border-radius: 3px; overflow: hidden; }
+        .legend-bar-fill { height: 100%; border-radius: 3px; }
+        .legend-pct { color: #8a97a8; font-size: 0.8rem; white-space: nowrap; min-width: 60px; text-align: right; }
+        .empty-state { text-align: center; padding: 60px 20px; color: #a0aab4; }
+        .empty-state-title { font-size: 1.1rem; font-weight: 600; color: #4a5568; margin-bottom: 8px; }
+        .empty-state-body { font-size: 0.88rem; line-height: 1.6; }
+      `}</style>
+
+      <nav className="navbar-custom">
+        <div className="navbar-brand-text">
+          <span className="dell-logo-dot">D</span>
+          Dell User Context Engine
+        </div>
+        <a className="back-link" href="/">← Back to Dashboard</a>
+      </nav>
+
+      <div className="dashboard-wrapper">
+        <h1 className="page-title">Cluster Visualisation</h1>
+        <p className="page-subtitle">
+          PCA projection of normalised user features · K-means clusters · Updated daily
+        </p>
+
+        {loading && (
+          <div className="section-card">
+            <div className="empty-state">
+              <div className="empty-state-title">Loading cluster data…</div>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="section-card">
+            <div className="empty-state">
+              <div className="empty-state-title">Failed to load clusters</div>
+              <div className="empty-state-body">
+                {error}<br />
+                Is the ingest service running at <code>{API_BASE}</code>?
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && !error && data && data.points.length === 0 && (
+          <div className="section-card">
+            <div className="empty-state">
+              <div className="empty-state-title">No cluster data yet</div>
+              <div className="empty-state-body">
+                The clustering job runs 60 s after engine startup, then every 24 h.<br />
+                At least 10 user sessions must exist in the database.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && !error && data && data.points.length > 0 && (
+          <ClusterContent data={data} />
+        )}
+      </div>
+    </>
+  );
+}
+
+function ClusterContent({ data }: { data: ClustersResponse }) {
+  const [tooltip, setTooltip] = useState<Tooltip | null>(null);
+  const { points, total_users, n_clusters, cluster_sizes } = data;
+  const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
+
+  const pc1s = points.map((p) => p.pc1);
+  const pc2s = points.map((p) => p.pc2);
+  const minPc1 = Math.min(...pc1s), maxPc1 = Math.max(...pc1s);
+  const minPc2 = Math.min(...pc2s), maxPc2 = Math.max(...pc2s);
+  const plotW = SVG_W - PAD * 2;
+  const plotH = SVG_H - PAD * 2;
+
+  const toXY = (p: ClusterPoint) => ({
+    x: mapRange(p.pc1, minPc1, maxPc1, PAD, PAD + plotW),
+    y: mapRange(p.pc2, minPc2, maxPc2, PAD + plotH, PAD), // flip: higher = up
+  });
+
+  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => mapRange(t, 0, 1, minPc1, maxPc1));
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => mapRange(t, 0, 1, minPc2, maxPc2));
+
+  return (
+    <>
+      {/* Stat cards */}
+      <div className="row g-4 mb-4">
+        {[
+          { icon: "👥", label: "Total Users", value: total_users, sub: "Clustered sessions" },
+          { icon: "🔵", label: "Clusters", value: n_clusters, sub: "K-means groups" },
+          { icon: "📐", label: "Largest Cluster", value: Math.max(...Object.values(cluster_sizes)), sub: "Users in biggest group" },
+          { icon: "⚡", label: "Avg. Cluster Size", value: Math.round(total_users / n_clusters), sub: "Users per cluster" },
+        ].map(({ icon, label, value, sub }) => (
+          <div key={label} className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">{icon}</div>
+              <div className="stat-card-label">{label}</div>
+              <div className="stat-card-value">{value}</div>
+              <div className="stat-card-sub">{sub}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Scatter plot + legend */}
+      <div className="section-card">
+        <div className="section-title">🗺️ PCA Scatter Plot</div>
+        <div className="section-divider"></div>
+
+        <div className="d-flex flex-column flex-lg-row gap-4 align-items-start">
+          {/* SVG */}
+          <div style={{ background: "#f8fafc", border: "1px solid #e8ecf0", borderRadius: 12, padding: 8, flexShrink: 0 }}>
+            <svg
+              width={SVG_W}
+              height={SVG_H}
+              style={{ display: "block", overflow: "visible" }}
+              onMouseLeave={() => setTooltip(null)}
+            >
+              {/* Grid */}
+              {xTicks.map((v, i) => (
+                <line key={i} x1={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y1={PAD} x2={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y2={PAD + plotH} stroke="#e8ecf0" strokeWidth={1} />
+              ))}
+              {yTicks.map((v, i) => (
+                <line key={i} x1={PAD} y1={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD)} x2={PAD + plotW} y2={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD)} stroke="#e8ecf0" strokeWidth={1} />
+              ))}
+
+              {/* Axes */}
+              <line x1={PAD} y1={PAD + plotH} x2={PAD + plotW} y2={PAD + plotH} stroke="#d0d8e4" strokeWidth={1.5} />
+              <line x1={PAD} y1={PAD} x2={PAD} y2={PAD + plotH} stroke="#d0d8e4" strokeWidth={1.5} />
+
+              {/* Tick labels */}
+              {xTicks.map((v, i) => (
+                <text key={i} x={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y={PAD + plotH + 18} textAnchor="middle" fill="#a0aab4" fontSize={10}>
+                  {v.toFixed(2)}
+                </text>
+              ))}
+              {yTicks.map((v, i) => (
+                <text key={i} x={PAD - 8} y={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD) + 4} textAnchor="end" fill="#a0aab4" fontSize={10}>
+                  {v.toFixed(2)}
+                </text>
+              ))}
+
+              {/* Axis labels */}
+              <text x={PAD + plotW / 2} y={SVG_H - 6} textAnchor="middle" fill="#6b7a8d" fontSize={11} fontWeight={600}>PC 1</text>
+              <text x={14} y={PAD + plotH / 2} textAnchor="middle" fill="#6b7a8d" fontSize={11} fontWeight={600} transform={`rotate(-90, 14, ${PAD + plotH / 2})`}>PC 2</text>
+
+              {/* Points */}
+              {clusterIds.map((cid) =>
+                points
+                  .filter((p) => p.cluster_id === cid)
+                  .map((p) => {
+                    const { x, y } = toXY(p);
+                    return (
+                      <circle
+                        key={p.user_session}
+                        cx={x} cy={y} r={6}
+                        fill={CLUSTER_COLORS[cid % CLUSTER_COLORS.length]}
+                        fillOpacity={0.75}
+                        stroke={CLUSTER_COLORS[cid % CLUSTER_COLORS.length]}
+                        strokeWidth={1.5}
+                        style={{ cursor: "pointer" }}
+                        onMouseEnter={() => setTooltip({ svgX: x, svgY: y, point: p })}
+                        onMouseLeave={() => setTooltip(null)}
+                      />
+                    );
+                  })
+              )}
+
+              {/* Tooltip */}
+              {tooltip && (() => {
+                const tx = Math.min(tooltip.svgX + 14, SVG_W - 178);
+                const ty = Math.max(tooltip.svgY - 68, PAD);
+                return (
+                  <g>
+                    <rect x={tx} y={ty} width={168} height={62} rx={8} fill="#0d1b2a" fillOpacity={0.92} />
+                    <text x={tx + 10} y={ty + 18} fill="#ffffff" fontSize={11} fontWeight={700}>
+                      Cluster {tooltip.point.cluster_id}
+                    </text>
+                    <text x={tx + 10} y={ty + 34} fill="#a0aab4" fontSize={10}>
+                      {tooltip.point.user_session.length > 20
+                        ? tooltip.point.user_session.slice(0, 20) + "…"
+                        : tooltip.point.user_session}
+                    </text>
+                    <text x={tx + 10} y={ty + 50} fill="#6b7a8d" fontSize={10}>
+                      PC1: {tooltip.point.pc1.toFixed(3)}  PC2: {tooltip.point.pc2.toFixed(3)}
+                    </text>
+                  </g>
+                );
+              })()}
+            </svg>
+          </div>
+
+          {/* Legend */}
+          <div style={{ minWidth: 200, flex: 1 }}>
+            <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1.4px", color: "#0076CE", fontWeight: 600, marginBottom: 14 }}>
+              Cluster Breakdown
+            </div>
+            {clusterIds.map((id) => {
+              const color = CLUSTER_COLORS[id % CLUSTER_COLORS.length];
+              const size = cluster_sizes[String(id)] ?? 0;
+              const pct = total_users > 0 ? Math.round((size / total_users) * 100) : 0;
+              return (
+                <div key={id} className="legend-row">
+                  <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
+                  <span style={{ fontWeight: 500, color: "#0d1b2a", minWidth: 68 }}>Cluster {id}</span>
+                  <div className="legend-bar-bg">
+                    <div className="legend-bar-fill" style={{ width: `${pct}%`, backgroundColor: color }} />
+                  </div>
+                  <span className="legend-pct">{size} ({pct}%)</span>
+                </div>
+              );
+            })}
+
+            <div style={{ marginTop: 24, padding: "14px 18px", background: "#f8fafc", borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.82rem", color: "#6b7a8d", lineHeight: 1.6 }}>
+              Axes show the first two principal components of the normalised feature matrix.
+              Baselines (p99) are recalculated monthly to exclude bot traffic.
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
