@@ -20,6 +20,9 @@ import json
 import sys
 import pytest
 
+# How long to wait for the engine batch to flush (batch timeout = 5s + poll window)
+_ENGINE_WAIT_SECS = 12
+
 
 def check_service_availability():
     """Check if the ingestion service is available."""
@@ -28,6 +31,12 @@ def check_service_availability():
         return response.status_code == 200
     except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
         return False
+
+
+pytestmark = pytest.mark.skipif(
+    not check_service_availability(),
+    reason="Ingestion service not running at localhost:8010 — start with: docker-compose up -d",
+)
 
 
 @pytest.mark.integration
@@ -127,9 +136,9 @@ def test_get_personas_endpoint():
         print(f"  Sent event {i}/5")
         time.sleep(0.5)
 
-    # Wait for events to be processed by engine
-    print("\nWaiting 5 seconds for event processing...")
-    time.sleep(5)
+    # Wait for engine batch to flush (batch timeout = 5s + poll window)
+    print(f"\nWaiting {_ENGINE_WAIT_SECS}s for engine batch to flush...")
+    time.sleep(_ENGINE_WAIT_SECS)
 
     # Test GET /personas endpoint
     print(f"\nQuerying personas for session: {test_session}")
@@ -210,9 +219,9 @@ def test_get_summary_endpoint():
         print(f"  Sent event {i}/5")
         time.sleep(0.5)
 
-    # Wait for processing
-    print("\nWaiting 5 seconds for event processing...")
-    time.sleep(5)
+    # Wait for engine batch to flush
+    print(f"\nWaiting {_ENGINE_WAIT_SECS}s for engine batch to flush...")
+    time.sleep(_ENGINE_WAIT_SECS)
 
     # Test GET /summary endpoint
     print(f"\nQuerying summary for session: {test_session}")
@@ -290,8 +299,8 @@ def test_get_sessions_endpoint():
         print(f"  Sent event {i}/5")
         time.sleep(0.5)
 
-    print("\nWaiting 5 seconds for event processing...")
-    time.sleep(5)
+    print(f"\nWaiting {_ENGINE_WAIT_SECS}s for engine batch to flush...")
+    time.sleep(_ENGINE_WAIT_SECS)
 
     response = requests.get("http://localhost:8010/sessions", timeout=5)
 

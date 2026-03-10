@@ -1,12 +1,19 @@
-"""Rules engine consumer - processes events from Kafka and stores personas in Redis."""
+"""Rules engine consumer - processes events from Kafka, stores personas in Redis,
+raw events and weighted user features in PostgreSQL."""
 
 import hashlib
 import json
 import logging
 import os
+import threading
 import time
-from kafka import KafkaConsumer
+
+import psycopg2
 import redis
+from kafka import KafkaConsumer
+
+import clustering
+from db import EVENT_WEIGHTS, init_schema, insert_raw_events, upsert_user_features
 from rules_engine import RulesEngine
 
 DEDUP_TTL_SECONDS = 86400  # 24 hours
@@ -18,17 +25,20 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Initialize Rules Engine
+BATCH_SIZE = 50
+BATCH_TIMEOUT_SECS = 5
+
+# ---------------------------------------------------------------------------
+# Connections
+# ---------------------------------------------------------------------------
+
 rules_engine = RulesEngine()
 
-# Connect to Redis
 redis_host = os.getenv("REDIS_HOST", "localhost")
 redis_password = os.getenv("REDIS_PASSWORD") or None
 redis_port = int(os.getenv("REDIS_PORT", "6379"))
 
-logger.info(f"Connecting to Redis at {redis_host}:{redis_port}")
-
-# Retry logic for Redis connection
+logger.info("Connecting to Redis at %s:%s", redis_host, redis_port)
 redis_client = None
 for attempt in range(1, 6):
     try:
@@ -36,25 +46,22 @@ for attempt in range(1, 6):
             host=redis_host,
             password=redis_password,
             port=redis_port,
-            decode_responses=True
+            decode_responses=True,
         )
         if redis_client.ping():
             logger.info("Successfully connected to Redis")
             break
-    except Exception as e:
-        logger.error(f"Redis connection attempt {attempt}/5 failed: {e}")
+    except Exception as exc:
+        logger.error("Redis connection attempt %d/5 failed: %s", attempt, exc)
         if attempt < 5:
             time.sleep(2)
         else:
-            raise Exception("Failed to connect to Redis after 5 attempts")
+            raise RuntimeError("Failed to connect to Redis after 5 attempts") from exc
 
-# Connect to Kafka
 kafka_server = os.getenv("KAFKA_BOOTSTRAP_SERVER", "kafka:9092")
-logger.info(f"Connecting to Kafka at {kafka_server}")
-
-# Create Kafka consumer with retry logic
+logger.info("Connecting to Kafka at %s", kafka_server)
 consumer = None
-for attempt in range(1, 6):
+for attempt in range(1, 11):
     try:
         consumer = KafkaConsumer(
             "user-events",
@@ -66,12 +73,106 @@ for attempt in range(1, 6):
         )
         logger.info("Successfully connected to Kafka")
         break
-    except Exception as e:
-        logger.error(f"Kafka connection attempt {attempt}/5 failed: {e}")
+    except Exception as exc:
+        logger.error("Kafka connection attempt %d/10 failed: %s", attempt, exc)
+        if attempt < 10:
+            time.sleep(5)
+        else:
+            raise RuntimeError("Failed to connect to Kafka after 10 attempts") from exc
+
+postgres_host = os.getenv("POSTGRES_HOST", "postgres")
+postgres_password = os.getenv("POSTGRES_PASSWORD") or None
+postgres_user = os.getenv("POSTGRES_USER", "postgres")
+postgres_db = os.getenv("POSTGRES_DB", "postgres")
+
+logger.info("Connecting to PostgreSQL at %s", postgres_host)
+pg_conn = None
+for attempt in range(1, 6):
+    try:
+        pg_conn = psycopg2.connect(
+            dbname=postgres_db,
+            user=postgres_user,
+            password=postgres_password,
+            host=postgres_host,
+        )
+        logger.info("Successfully connected to PostgreSQL")
+        break
+    except Exception as exc:
+        logger.error("PostgreSQL connection attempt %d/5 failed: %s", attempt, exc)
         if attempt < 5:
             time.sleep(2)
         else:
-            raise Exception("Failed to connect to Kafka after 5 attempts")
+            raise RuntimeError("Failed to connect to PostgreSQL after 5 attempts") from exc
+
+init_schema(pg_conn)
+
+# ---------------------------------------------------------------------------
+# Clustering scheduler
+# ---------------------------------------------------------------------------
+
+# In-memory baselines shared between the main thread and the clustering
+# background thread.  Python GIL makes dict assignment atomic enough here.
+_baselines: dict = clustering.load_baselines(pg_conn)
+logger.info("Loaded %d baselines from DB", len(_baselines))
+
+_pg_conn_params = dict(
+    dbname=postgres_db,
+    user=postgres_user,
+    password=postgres_password,
+    host=postgres_host,
+)
+
+
+def _clustering_job() -> None:
+    """Recalculate baselines (if stale) then run K-means. Reschedules itself daily."""
+    global _baselines
+    try:
+        conn = psycopg2.connect(**_pg_conn_params)
+        try:
+            if clustering.baselines_are_stale(conn):
+                logger.info("Baselines are stale — recalculating (monthly job)")
+                new_baselines = clustering.calculate_baselines(conn)
+                if new_baselines:
+                    _baselines = new_baselines
+            elif not _baselines:
+                _baselines = clustering.load_baselines(conn)
+            clustering.run_kmeans(conn, _baselines)
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.error("Clustering job failed: %s", exc)
+    finally:
+        t = threading.Timer(86400, _clustering_job)
+        t.daemon = True
+        t.start()
+
+
+# First run after 60 s (let the consumer warm up), then every 24 h
+_initial_timer = threading.Timer(60, _clustering_job)
+_initial_timer.daemon = True
+_initial_timer.start()
+logger.info("Clustering scheduler started (first run in 60 s, then every 24 h)")
+
+
+# ---------------------------------------------------------------------------
+# Redis helpers
+# ---------------------------------------------------------------------------
+
+def _build_empty_stats(user_id) -> dict:
+    return {
+        "total_events": 0,
+        "event_count": 0,
+        "dell_clicks": 0,
+        "high_value_clicks": 0,
+        "gaming_clicks": 0,
+        "brand_distribution": {},
+        "category_distribution": {},
+        "category_interest": {},
+        "total_product_value_viewed": 0,
+        "high_value_products_viewed": 0,
+        "user_id": user_id,
+    }
+
 
 def event_fingerprint(event: dict) -> str:
     """Return a deterministic fingerprint for an event."""
@@ -90,44 +191,32 @@ def is_duplicate(fingerprint: str) -> bool:
 
 
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
-    """Incrementally update user stats in Redis."""
+    """Incrementally update user stats in Redis, including weighted category interest."""
     try:
         redis_key = f"user:{user_session}"
+        existing_raw = redis_client.hget(redis_key, "stats")
+        stats = json.loads(existing_raw) if existing_raw else _build_empty_stats(event.get("user_id"))
 
-        # Get existing stats or initialize
-        existing_stats = redis_client.hget(redis_key, "stats")
-        if existing_stats:
-            stats = json.loads(existing_stats)
-        else:
-            stats = {
-                "total_events": 0,
-                "event_count": 0,
-                "dell_clicks": 0,
-                "high_value_clicks": 0,
-                "gaming_clicks": 0,
-                "brand_distribution": {},
-                "category_distribution": {},
-                "total_product_value_viewed": 0,
-                "high_value_products_viewed": 0,
-                "user_id": event.get("user_id")
-            }
+        # Ensure category_interest exists for older Redis entries
+        if "category_interest" not in stats:
+            stats["category_interest"] = {}
 
-        # Increment stats with new event
+        event_type = event.get("event_type", "view")
+        weight = EVENT_WEIGHTS.get(event_type, 1)
+
         stats["total_events"] += 1
         stats["event_count"] = stats["total_events"]
 
-        # Update brand distribution
-        brand = event.get("brand", "unknown")
+        brand = (event.get("brand") or "unknown").lower()
         stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
         if brand == "dell":
             stats["dell_clicks"] = stats.get("dell_clicks", 0) + 1
 
-        # Update category distribution
-        category = event.get("category_code", "unknown")
+        category = event.get("category_code") or "unknown"
         stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
+        stats["category_interest"][category] = stats["category_interest"].get(category, 0) + weight
 
-        # Update value stats
-        price = event.get("price", 0)
+        price = event.get("price") or 0
         stats["total_product_value_viewed"] += price
         if price > 2000:
             stats["high_value_products_viewed"] += 1
@@ -137,102 +226,165 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         if "gaming" in description or "gaming" in category.lower():
             stats["gaming_clicks"] = stats.get("gaming_clicks", 0) + 1
 
-        # Calculate average (derived field)
         stats["average_product_price"] = (
             stats["total_product_value_viewed"] / stats["total_events"]
             if stats["total_events"] > 0 else 0
         )
 
-        # Store updated stats and personas in Redis
         redis_client.hset(redis_key, mapping={
             "personas": json.dumps(list(personas)),
             "stats": json.dumps(stats),
             "user_id": str(event.get("user_id")),
-            "last_updated": time.time()
+            "last_updated": time.time(),
         })
 
-        logger.info(f"Updated stats for session {user_session}: {stats['total_events']} events, personas: {personas}")
-    except Exception as e:
-        logger.error(f"Failed to update stats in Redis: {e}")
+        logger.info(
+            "Updated Redis for session %s: %d events, personas: %s",
+            user_session, stats["total_events"], personas,
+        )
+    except Exception as exc:
+        logger.error("Failed to update Redis for session %s: %s", user_session, exc)
 
-def process_event(event: dict) -> None:
-    """Process a single event through the rules engine."""
+
+def process_event_in_redis(event: dict) -> None:
+    """Process a single event: update Redis stats and identify personas."""
     try:
-        # Calculate end-to-end latency if event_time is present
         event_time_str = event.get("event_time")
         if event_time_str:
             from datetime import datetime
             try:
                 event_time = datetime.fromisoformat(event_time_str.replace('Z', '+00:00'))
-                process_time = datetime.now(event_time.tzinfo)
-                latency_ms = (process_time - event_time).total_seconds() * 1000
-                logger.info(f"Event latency: {latency_ms:.2f}ms (event created → engine processing)")
+                latency_ms = (datetime.now(event_time.tzinfo) - event_time).total_seconds() * 1000
+                logger.info("Event latency: %.2fms", latency_ms)
             except Exception:
-                pass  # If timestamp parsing fails, continue without latency
+                pass
 
         user_session = event.get("user_session")
         if not user_session:
             logger.warning("Event missing user_session, skipping")
             return
 
-        # Add event to rules engine
         rules_engine.add_event(event)
-
-        # Update stats in Redis (incremental update)
         update_user_stats_in_redis(user_session, event, set())
 
-        # Read updated stats and identify personas
-        updated_stats_raw = redis_client.hget(f"user:{user_session}", "stats")
-        user_stats = json.loads(updated_stats_raw) if updated_stats_raw else {}
+        updated_raw = redis_client.hget(f"user:{user_session}", "stats")
+        user_stats = json.loads(updated_raw) if updated_raw else {}
         personas = rules_engine.identify_personas(user_stats)
 
-        # Persist personas now that we have them
         redis_client.hset(f"user:{user_session}", "personas", json.dumps(list(personas)))
 
         if personas:
-            logger.info(f"Session {user_session}: Identified personas {personas}")
-        else:
-            logger.debug(f"Session {user_session}: No personas identified yet")
+            logger.info("Session %s: personas %s", user_session, personas)
 
-    except Exception as e:
-        logger.error(f"Error processing event: {e}")
+    except Exception as exc:
+        logger.error("Error processing event in Redis: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# Batch processing
+# ---------------------------------------------------------------------------
+
+def _pg_reconnect() -> None:
+    """Reconnect the global pg_conn if it has been closed or lost."""
+    global pg_conn
+    try:
+        if pg_conn and not pg_conn.closed:
+            return
+    except Exception:
+        pass
+    logger.warning("PostgreSQL connection lost — reconnecting...")
+    for attempt in range(1, 6):
+        try:
+            pg_conn = psycopg2.connect(
+                dbname=postgres_db,
+                user=postgres_user,
+                password=postgres_password,
+                host=postgres_host,
+            )
+            init_schema(pg_conn)
+            logger.info("PostgreSQL reconnected")
+            return
+        except Exception as exc:
+            logger.error("PG reconnect attempt %d/5 failed: %s", attempt, exc)
+            time.sleep(3)
+    logger.error("Could not reconnect to PostgreSQL — skipping PG writes for this batch")
+
+
+def flush_batch(batch: list) -> None:
+    """Process a full batch: update Redis per event, then bulk-write to PostgreSQL."""
+    if not batch:
+        return
+
+    logger.info("Flushing batch of %d events", len(batch))
+
+    for event in batch:
+        process_event_in_redis(event)
+
+    _pg_reconnect()
+    try:
+        insert_raw_events(pg_conn, batch)
+        upsert_user_features(pg_conn, batch)
+    except Exception as exc:
+        logger.error("PostgreSQL batch write failed: %s", exc)
+        try:
+            pg_conn.rollback()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Main loop
+# ---------------------------------------------------------------------------
 
 def main():
-    """Main consumer loop."""
-    logger.info("Rules engine started - listening for events...")
+    """Main consumer loop with timeout-based batching."""
+    logger.info("Rules engine started — listening for events (batch=%d, timeout=%ds)...",
+                BATCH_SIZE, BATCH_TIMEOUT_SECS)
 
-    event_count = 0
-    start_time = time.time()
+    batch: list = []
+    last_flush = time.time()
+    total_processed = 0
 
     try:
-        for message in consumer:
-            event = message.value
-            event_count += 1
+        while True:
+            # poll() blocks for up to BATCH_TIMEOUT_SECS * 1000 ms
+            records = consumer.poll(timeout_ms=BATCH_TIMEOUT_SECS * 1000, max_records=BATCH_SIZE)
 
-            # Log every 10 events for throughput monitoring
-            if event_count % 10 == 0:
-                elapsed = time.time() - start_time
-                throughput = event_count / elapsed
-                logger.info(f"Throughput: {throughput:.2f} events/sec ({event_count} events processed)")
+            for messages in records.values():
+                for message in messages:
+                    event = message.value
+                    fingerprint = event_fingerprint(event)
+                    if is_duplicate(fingerprint):
+                        logger.info("Skipping duplicate event %s", fingerprint)
+                        continue
+                    batch.append(event)
 
-            logger.info(f"Received event: {event}")
-            fingerprint = event_fingerprint(event)
-            if is_duplicate(fingerprint):
-                logger.info(f"Skipping duplicate event {fingerprint}")
+            now = time.time()
+            batch_ready = len(batch) >= BATCH_SIZE
+            timeout_reached = (now - last_flush) >= BATCH_TIMEOUT_SECS and len(batch) > 0
+
+            if batch_ready or timeout_reached:
+                flush_batch(batch)
+                total_processed += len(batch)
+                batch = []
+                last_flush = now
                 consumer.commit()
-                continue
-            process_event(event)
-            consumer.commit()
+                logger.info("Total events processed so far: %d", total_processed)
 
     except KeyboardInterrupt:
-        logger.info("Shutting down rules engine...")
-    except Exception as e:
-        logger.error(f"Fatal error in consumer loop: {e}")
+        logger.info("Shutting down — flushing remaining %d events...", len(batch))
+        flush_batch(batch)
+    except Exception as exc:
+        logger.error("Fatal error in consumer loop: %s", exc)
         raise
     finally:
+        flush_batch(batch)
         consumer.close()
         redis_client.close()
+        if pg_conn:
+            pg_conn.close()
         logger.info("Rules engine stopped")
+
 
 if __name__ == "__main__":
     main()

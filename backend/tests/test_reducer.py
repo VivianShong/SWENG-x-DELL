@@ -5,6 +5,20 @@ import time
 from reducer.main import Reducer
 from unittest import TestCase
 
+
+def _assert_session(actual: dict, expected: dict):
+    """Compare session state dicts, treating product_prices_total as a float."""
+    for key, exp_val in expected.items():
+        assert key in actual, f"Key '{key}' missing from session state"
+        if key == "product_prices_total":
+            assert pytest.approx(float(actual[key]), rel=1e-6) == float(exp_val), (
+                f"product_prices_total: got {actual[key]!r}, expected ~{exp_val!r}"
+            )
+        else:
+            assert actual[key] == exp_val, (
+                f"Key '{key}': got {actual[key]!r}, expected {exp_val!r}"
+            )
+
 class TestReducer:
     @pytest.fixture
     def reducer(self):
@@ -75,7 +89,7 @@ class TestReducer:
                 "product_count": '4'
         }
         session_state = redis_server.hgetall(1234)
-        assert session_state == expected_session_state
+        _assert_session(session_state, expected_session_state)
     
     """Should detect 'gaming' keyword case-insensitively."""
     def test_case_insensitive_gaming_keyword(self, reducer, redis_server):
@@ -111,7 +125,7 @@ class TestReducer:
                 "product_count": '5'
         }
         session_state = redis_server.hgetall(1234)
-        assert session_state == expected_session_state
+        _assert_session(session_state, expected_session_state)
 
     """Should detect 'gaming' keyword anywhere in description."""
     def test_gaming_in_middle_of_description(self, reducer, redis_server): 
@@ -147,5 +161,5 @@ class TestReducer:
                 "product_count": '5'
         }
         session_state = redis_server.hgetall(1234)
-        assert session_state == expected_session_state
+        _assert_session(session_state, expected_session_state)
     

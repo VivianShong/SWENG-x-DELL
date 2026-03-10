@@ -9,6 +9,9 @@ kafka-python-ng==2.2.0      # Client for Kafka/Redpanda (Note: use -ng for newer
 
 redis==7.0.0                # Database for persona identification
 redis[hiredis]==7.0.0       # Increases speed of Redis
+psycopg2-binary==2.9.11     # PostgreSQL client (binary, no build deps needed)
+scikit-learn==1.4.2         # K-means clustering
+numpy==1.26.4               # Numerical array operations for clustering
 # --- Utilities ---
 requests==2.31.0            # Used by your Mock Script to send data
 python-dotenv==1.0.0        # Load .env files
