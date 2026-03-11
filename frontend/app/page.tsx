@@ -3,49 +3,52 @@
 import { useEffect, useState } from "react";
 
 export default function Home() {
-    const [products, setProducts] = useState([]);
-    const [categories, setCategories] = useState<any>([]);
+    const [products, setProducts] = useState<any[]>([]);
+    const [categories, setCategories] = useState<string[]>([]);
     const [viewCategory, setViewCategory] = useState('all');
-    const [displayedProducts, setDisplayedProducts] = useState([]);
+    const [viewCategoryCode, setViewCategoryCode] = useState('all');
+    const [viewBrand, setViewBrand] = useState('all');
+    const [sortOrder, setSortOrder] = useState('default');
+    const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
+
+    const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
+    const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
 
     const updateProducts = () => {
-      console.log(viewCategory);
-      if (viewCategory == 'all') setDisplayedProducts(products);
-      else {
-        var tempList: any = [];
-        products.forEach((value, index) => {
-          if (value["product_category"] == viewCategory) tempList.push(value);
-        });
-        setDisplayedProducts(tempList);
-      }
-    }
+      let filtered: any[] = products.filter((p) => {
+        const matchCategory = viewCategory === 'all' || p.product_category === viewCategory;
+        const matchCategoryCode = viewCategoryCode === 'all' || p.category_code === viewCategoryCode;
+        const matchBrand = viewBrand === 'all' || p.brand === viewBrand;
+        return matchCategory && matchCategoryCode && matchBrand;
+      });
 
-    const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setViewCategory(event.target.value);
-    }
+      if (sortOrder === 'price-asc') {
+        filtered = [...filtered].sort((a, b) => a.price - b.price);
+      } else if (sortOrder === 'price-desc') {
+        filtered = [...filtered].sort((a, b) => b.price - a.price);
+      }
+
+      setDisplayedProducts(filtered);
+    };
 
       useEffect(() => {
         (async function () {
           const res = await fetch("/data/items.json");
           const data = await res.json();
           setProducts(data);
-          console.log(data);
         })();
 
-        // fetch categories
-        ( async function () {
+        (async function () {
           const res = await fetch("/data/metadata.json");
           const data = await res.json();
-          var categoriesToAdd = ['all'].concat(data["categories"])
-          setCategories(categoriesToAdd);
-          console.log(categoriesToAdd);
+          setCategories(['all'].concat(data["categories"]));
         })();
-    
+
       }, []);
 
       useEffect(() => {
         updateProducts();
-      }, [products, viewCategory]);
+      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder]);
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -101,13 +104,43 @@ export default function Home() {
           <div className="container">
             <div className="product-box">
               <div className="product-main">
-                <h2 className="title">Filter by category: <select onChange={handleChange} name="selection" id="selection">
-                  {
-                    categories.map((item: any, key: any) => (
-                      <option key={key} value={item}>{item}</option>
-                    ))
-                  }  
-                </select></h2>
+                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
+                  <label>
+                    Category:{' '}
+                    <select value={viewCategory} onChange={(e) => setViewCategory(e.target.value)}>
+                      {categories.map((item, key) => (
+                        <option key={key} value={item}>{item}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    Type:{' '}
+                    <select value={viewCategoryCode} onChange={(e) => setViewCategoryCode(e.target.value)}>
+                      {categoryCodeOptions.map((item, key) => (
+                        <option key={key} value={item}>{item}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    Brand:{' '}
+                    <select value={viewBrand} onChange={(e) => setViewBrand(e.target.value)}>
+                      {brandOptions.map((item, key) => (
+                        <option key={key} value={item}>{item}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    Sort by price:{' '}
+                    <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}>
+                      <option value="default">Default</option>
+                      <option value="price-asc">Low to High</option>
+                      <option value="price-desc">High to Low</option>
+                    </select>
+                  </label>
+                </div>
 
                 <div className="product-grid">
                 { displayedProducts.map((item, key) => (
