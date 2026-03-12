@@ -29,7 +29,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (users.length > 0) setViewedUser(users[0]["user_id"]);
+    if (users.length > 0 && viewedUser === "") setViewedUser(users[0]["user_id"]);
   }, [users]);
 
   useEffect(() => {
@@ -38,6 +38,7 @@ export default function Dashboard() {
       users.forEach((value) => {
         if (value["user_id"] == viewedUser) data = value;
       });
+      if (!data["sessions"]) return;
       setPersonas(data["sessions"][0]["personas"]);
       setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
       setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
@@ -45,7 +46,7 @@ export default function Dashboard() {
       setBrandDistribution(data["sessions"][0]["statistics"]["brand_distribution"]);
       setClusterId(data["sessions"][0]["cluster_id"] ?? null);
     }
-  }, [viewedUser]);
+  }, [viewedUser, users]);
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setViewedUser(event.target.value);
