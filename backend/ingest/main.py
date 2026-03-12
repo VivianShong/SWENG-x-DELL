@@ -318,10 +318,13 @@ def get_sessions():
             stats = json.loads(data.get("stats", "{}"))
             user_id = data.get("user_id")
             last_updated = float(data.get("last_updated", 0))
+            cluster_id_raw = data.get("cluster_id")
+            cluster_id = int(cluster_id_raw) if cluster_id_raw is not None else None
 
             sessions.append({
                 "user_session": user_session,
                 "user_id": int(user_id) if user_id else None,
+                "cluster_id": cluster_id,
                 "personas": personas,
                 "total_personas": len(personas),
                 "statistics": {
