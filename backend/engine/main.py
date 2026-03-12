@@ -69,7 +69,13 @@ for attempt in range(1, 11):
             value_deserializer=lambda m: json.loads(m.decode("utf-8")),
             auto_offset_reset="earliest",
             enable_auto_commit=False,
-            group_id="rules-engine-group"
+            group_id="rules-engine-group",
+            # * Performance tuning: wait until at least 1KB is available before fetching
+            fetch_min_bytes=1024,
+            # * Cap the fetch wait so we never block longer than 500ms
+            fetch_max_wait_ms=500,
+            # * Pull up to 100 records per poll to align with batch processing
+            max_poll_records=100,
         )
         logger.info("Successfully connected to Kafka")
         break
