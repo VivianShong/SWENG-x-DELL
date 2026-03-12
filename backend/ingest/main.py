@@ -425,6 +425,30 @@ def get_clusters():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# GET endpoint to return cluster-based filter presets for a user session
+@app.get("/preferences/{user_session}")
+def get_preferences(user_session: str):
+    """Return filter presets (categoryCode, brand, sortOrder) derived from the user's cluster."""
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+
+    try:
+        cluster_id = redis_client.hget(f"user:{user_session}", "cluster_id")
+
+        default_filters = {"categoryCode": "all", "brand": "all", "sortOrder": "default"}
+
+        if cluster_id is None:
+            return {"user_session": user_session, "cluster_id": None, "filters": default_filters}
+
+        preset_json = redis_client.get(f"cluster_filters:{cluster_id}")
+        filters = json.loads(preset_json) if preset_json else default_filters
+
+        return {"user_session": user_session, "cluster_id": int(cluster_id), "filters": filters}
+    except Exception as e:
+        logger.error(f"Error retrieving preferences for {user_session}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # Health check endpoint
 @app.get("/health")
 def health_check():

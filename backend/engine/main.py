@@ -13,7 +13,7 @@ import redis
 from kafka import KafkaConsumer
 
 import clustering
-from db import EVENT_WEIGHTS, init_schema, insert_raw_events, upsert_user_features
+from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, upsert_user_features
 from rules_engine import RulesEngine
 
 DEDUP_TTL_SECONDS = 86400  # 24 hours
@@ -123,6 +123,81 @@ _pg_conn_params = dict(
 )
 
 
+def _compute_cluster_filter_presets(conn) -> dict:
+    """Derive frontend filter presets (categoryCode, brand, sortOrder) from cluster characteristics."""
+    interest_cols = [f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES]
+    interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in interest_cols)
+
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT
+                uc.cluster_id,
+                AVG(uf.avg_price) AS avg_price,
+                AVG(uf.dell_click_count::float / NULLIF(uf.total_events::float, 0)) AS dell_affinity,
+                {interest_sql}
+            FROM user_clusters uc
+            JOIN user_features uf ON uc.user_session = uf.user_session
+            GROUP BY uc.cluster_id
+        """)
+        col_names = [d[0] for d in cur.description]
+        rows = cur.fetchall()
+
+    presets = {}
+    for row in rows:
+        cd = dict(zip(col_names, row))
+        cluster_id = cd["cluster_id"]
+
+        # Top category by average interest score
+        cat_scores = [
+            (cat, float(cd.get(f"interest_{_slug(cat)}") or 0))
+            for cat in KNOWN_CATEGORIES
+        ]
+        cat_scores.sort(key=lambda x: x[1], reverse=True)
+        top_category = cat_scores[0][0] if cat_scores and cat_scores[0][1] > 0 else "all"
+
+        # Brand preset: prefer Dell when affinity > 30%
+        dell_affinity = float(cd.get("dell_affinity") or 0)
+        top_brand = "dell" if dell_affinity > 0.3 else "all"
+
+        # Sort order from average price tier
+        avg_price = float(cd.get("avg_price") or 0)
+        if avg_price > 2000:
+            sort_order = "price-desc"
+        elif 0 < avg_price < 500:
+            sort_order = "price-asc"
+        else:
+            sort_order = "default"
+
+        presets[str(cluster_id)] = {
+            "categoryCode": top_category,
+            "brand": top_brand,
+            "sortOrder": sort_order,
+        }
+
+    return presets
+
+
+def _sync_clusters_to_redis(conn) -> None:
+    """Write each user's cluster_id to their Redis hash and store per-cluster filter presets."""
+    try:
+        presets = _compute_cluster_filter_presets(conn)
+        for cluster_id, preset in presets.items():
+            redis_client.set(f"cluster_filters:{cluster_id}", json.dumps(preset))
+        logger.info("Stored filter presets for %d clusters in Redis", len(presets))
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_session, cluster_id FROM user_clusters")
+            assignments = cur.fetchall()
+
+        pipe = redis_client.pipeline()
+        for user_session, cluster_id in assignments:
+            pipe.hset(f"user:{user_session}", "cluster_id", str(cluster_id))
+        pipe.execute()
+        logger.info("Synced cluster_id for %d sessions to Redis", len(assignments))
+    except Exception as exc:
+        logger.error("Failed to sync clusters to Redis: %s", exc)
+
+
 def _clustering_job() -> None:
     """Recalculate baselines (if stale) then run K-means. Reschedules itself daily."""
     global _baselines
@@ -137,6 +212,7 @@ def _clustering_job() -> None:
             elif not _baselines:
                 _baselines = clustering.load_baselines(conn)
             clustering.run_kmeans(conn, _baselines)
+            _sync_clusters_to_redis(conn)
         finally:
             conn.close()
     except Exception as exc:

@@ -44,6 +44,22 @@ export default function Home() {
           setCategories(['all'].concat(data["categories"]));
         })();
 
+        (async function () {
+          try {
+            const userSession = localStorage.getItem("user_session");
+            if (!userSession) return;
+            const res = await fetch(`http://localhost:8010/preferences/${userSession}`);
+            if (!res.ok) return;
+            const { filters } = await res.json();
+            if (!filters) return;
+            if (filters.categoryCode && filters.categoryCode !== "all") setViewCategoryCode(filters.categoryCode);
+            if (filters.brand && filters.brand !== "all") setViewBrand(filters.brand);
+            if (filters.sortOrder && filters.sortOrder !== "default") setSortOrder(filters.sortOrder);
+          } catch (_) {
+            // Preferences are best-effort; silently fall back to defaults
+          }
+        })();
+
       }, []);
 
       useEffect(() => {
