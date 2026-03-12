@@ -130,7 +130,7 @@ services:
       INGEST_URL: http://ingest:8000/events
     command: >
       python generate_mock_data.py
-      --users ${MOCK_USERS:-5}
+      --users ${MOCK_USERS:-15}
       --rate ${MOCK_RATE:-1.0}
     depends_on:
       - ingest

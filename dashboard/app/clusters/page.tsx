@@ -222,10 +222,16 @@ function SummaryRow({ label, items, color }: { label: string; items: [string, nu
   );
 }
 
+
 function ClusterContent({ data }: { data: ClustersResponse }) {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const { points, total_users, n_clusters, cluster_sizes, cluster_summaries } = data;
   const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
+  const [renameClusterId, setRenameClusterId] = useState<number | null>(null);
+
+  function toggleRename(id: number) {
+  setRenameClusterId(id);
+}
 
   const pc1s = points.map((p) => p.pc1);
   const pc2s = points.map((p) => p.pc2);
@@ -367,7 +373,7 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   {/* Cluster header row */}
                   <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "#f8fafc" }}>
                     <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1 }}>Cluster {id}</span>
+                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1 }} onClick={() => toggleRename(id)}>Cluster {id}</span>
                     <div style={{ width: 80, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
                       <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
                     </div>
@@ -392,6 +398,57 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
           </div>
         </div>
       </div>
+      {renameClusterId !== null && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.35)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+          }}
+          onClick={() => setRenameClusterId(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "white",
+              borderRadius: 12,
+              padding: 28,
+              width: 420,
+              boxShadow: "0 20px 60px rgba(0,0,0,0.2)",
+            }}
+          >
+            <h3 style={{ fontWeight: 700, marginBottom: 16 }}>
+              Cluster {renameClusterId}
+            </h3>
+
+            {/* Blank area for your future content */}
+            <div
+              style={{
+                border: "1px dashed #d0d8e4",
+                borderRadius: 8,
+                padding: 40,
+                textAlign: "center",
+                color: "#000000",
+              }}
+            >
+              <label>Cluster name: </label><input name="newNameInput"></input>
+            </div>
+
+            <div style={{ marginTop: 20, textAlign: "right" }}>
+              <button
+                className="btn btn-sm btn-secondary"
+                onClick={() => setRenameClusterId(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
