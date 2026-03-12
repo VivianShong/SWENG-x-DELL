@@ -435,7 +435,9 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                 color: "#000000",
               }}
             >
-              <label>Cluster name: </label><input name="newNameInput"></input>
+              <label>Cluster name: </label><input style={{
+                outline: "1px solid black"
+              }} name="newNameInput"></input>
             </div>
 
             <div style={{ marginTop: 20, textAlign: "right" }}>
