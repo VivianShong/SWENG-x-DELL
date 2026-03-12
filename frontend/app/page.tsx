@@ -10,7 +10,7 @@ export default function Home() {
     const [viewBrand, setViewBrand] = useState('all');
     const [sortOrder, setSortOrder] = useState('default');
     const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
-    const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string } | null>(null);
+    const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
 
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
@@ -32,9 +32,10 @@ export default function Home() {
                        + (b.brand === boostPrefs.brand ? 1 : 0);
           if (bScore !== aScore) return bScore - aScore;
         }
-        // Secondary: explicit price sort
-        if (sortOrder === 'price-asc') return a.price - b.price;
-        if (sortOrder === 'price-desc') return b.price - a.price;
+        // Secondary: user-selected sort, then cluster-recommended sort
+        const activeSortOrder = sortOrder !== 'default' ? sortOrder : boostPrefs?.sortOrder ?? 'default';
+        if (activeSortOrder === 'price-asc') return a.price - b.price;
+        if (activeSortOrder === 'price-desc') return b.price - a.price;
         return 0;
       });
 
@@ -62,10 +63,11 @@ export default function Home() {
             if (!res.ok) return;
             const { filters } = await res.json();
             if (!filters) return;
-            setBoostPrefs({ productCategory: filters.productCategory ?? "all", brand: filters.brand ?? "all" });
-            if (filters.productCategory && filters.productCategory !== "all") setViewCategory(filters.productCategory);
-            if (filters.categoryCode && filters.categoryCode !== "all") setViewCategoryCode(filters.categoryCode);
-            if (filters.sortOrder && filters.sortOrder !== "default") setSortOrder(filters.sortOrder);
+            setBoostPrefs({
+              productCategory: filters.productCategory ?? "all",
+              brand: filters.brand ?? "all",
+              sortOrder: filters.sortOrder ?? "default",
+            });
           } catch (_) {
             // Preferences are best-effort; silently fall back to defaults
           }
@@ -211,6 +213,27 @@ export default function Home() {
 
                       <div className="price-box" id={`${item["id"]}`}>
                         <p className="price" id={`${item["id"]}`}>€{item["price"]}</p>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                        {item["product_category"] && (
+                          <span style={{
+                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
+                            background: '#f0f7ff', color: '#0076CE', border: '1px solid #c8e0f5',
+                            fontWeight: 500, textTransform: 'capitalize'
+                          }}>
+                            {item["product_category"]}
+                          </span>
+                        )}
+                        {item["brand"] && (
+                          <span style={{
+                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
+                            background: '#f5f5f5', color: '#666', border: '1px solid #e0e0e0',
+                            fontWeight: 500, textTransform: 'capitalize'
+                          }}>
+                            {item["brand"]}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>))

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 export default function Dashboard() {
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState<any[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
   const [personas, setPersonas] = useState([]);
@@ -14,13 +14,18 @@ export default function Dashboard() {
   const [clusterId, setClusterId] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
 
+  const fetchSessions = async () => {
+    const res = await fetch("http://localhost:8010/sessions");
+    const data = await res.json();
+    const sorted = [...(data["users"] ?? [])].sort((a, b) => a["user_id"] - b["user_id"]);
+    setUsers(sorted);
+    setTotalUsers(data["total_users"]);
+  };
+
   useEffect(() => {
-    (async function () {
-      const res = await fetch("http://localhost:8010/sessions");
-      const data = await res.json();
-      setUsers(data["users"]);
-      setTotalUsers(data["total_users"]);
-    })();
+    fetchSessions();
+    const interval = setInterval(fetchSessions, 5000);
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
