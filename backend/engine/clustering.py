@@ -16,7 +16,7 @@ import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 
-from db import KNOWN_CATEGORIES, _slug
+from db import KNOWN_CATEGORIES, KNOWN_PRODUCT_CATEGORIES, _slug
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +32,11 @@ _BEHAVIOR_FEATURES = [
     "avg_price",
 ]
 
-CLUSTER_FEATURES: list[str] = _BEHAVIOR_FEATURES + [
-    f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES
-]
+CLUSTER_FEATURES: list[str] = (
+    _BEHAVIOR_FEATURES
+    + [f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES]
+    + [f"pc_interest_{pc}" for pc in KNOWN_PRODUCT_CATEGORIES]
+)
 
 N_CLUSTERS = int(os.getenv("KMEANS_N_CLUSTERS", "5"))
 _MIN_ROWS = max(N_CLUSTERS, 10)
