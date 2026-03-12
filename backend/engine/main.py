@@ -13,7 +13,7 @@ import redis
 from kafka import KafkaConsumer
 
 import clustering
-from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, upsert_user_features
+from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, load_recommendation_rules, upsert_user_features
 from rules_engine import RulesEngine
 
 DEDUP_TTL_SECONDS = 86400  # 24 hours
@@ -124,7 +124,16 @@ _pg_conn_params = dict(
 
 
 def _compute_cluster_filter_presets(conn) -> dict:
-    """Derive frontend filter presets (categoryCode, brand, sortOrder) from cluster characteristics."""
+    """Derive frontend filter presets (categoryCode, brand, sortOrder) from cluster characteristics.
+
+    Thresholds are loaded from the recommendation_rules table so they can be
+    updated without redeploying code.
+    """
+    rules = load_recommendation_rules(conn)
+    dell_threshold  = rules.get("dell_affinity_threshold", 0.3)
+    high_price      = rules.get("high_price_threshold",    2000.0)
+    low_price       = rules.get("low_price_threshold",     500.0)
+
     interest_cols = [f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES]
     interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in interest_cols)
 
@@ -155,15 +164,15 @@ def _compute_cluster_filter_presets(conn) -> dict:
         cat_scores.sort(key=lambda x: x[1], reverse=True)
         top_category = cat_scores[0][0] if cat_scores and cat_scores[0][1] > 0 else "all"
 
-        # Brand preset: prefer Dell when affinity > 30%
+        # Brand preset: prefer Dell when affinity exceeds configured threshold
         dell_affinity = float(cd.get("dell_affinity") or 0)
-        top_brand = "dell" if dell_affinity > 0.3 else "all"
+        top_brand = "dell" if dell_affinity > dell_threshold else "all"
 
-        # Sort order from average price tier
+        # Sort order: compare avg_price against configured price thresholds
         avg_price = float(cd.get("avg_price") or 0)
-        if avg_price > 2000:
+        if avg_price > high_price:
             sort_order = "price-desc"
-        elif 0 < avg_price < 500:
+        elif 0 < avg_price < low_price:
             sort_order = "price-asc"
         else:
             sort_order = "default"

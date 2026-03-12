@@ -2,7 +2,7 @@
 
 user_features is a strictly flat, numerical matrix — one row per user_session,
 one column per category interest score + one column per category event-type count +
-aggregated behavioural columns.  No JSON, no arrays, no text.
+ted behavioural columns.  No JSON, no arrays, no text.
 
 Known product categories (from frontend/public/data/items.json):
     electronics.accessories
@@ -74,6 +74,13 @@ def _category_columns_ddl() -> str:
 
 
 _SCHEMA_SQL = f"""
+CREATE TABLE IF NOT EXISTS recommendation_rules (
+    rule_name   VARCHAR(100)  NOT NULL PRIMARY KEY,
+    value       NUMERIC(12,4) NOT NULL,
+    description TEXT,
+    updated_at  TIMESTAMPTZ   DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS feature_baselines (
     feature_name  VARCHAR(100)  NOT NULL PRIMARY KEY,
     p99_value     NUMERIC(20,6) NOT NULL,
@@ -149,8 +156,27 @@ def init_schema(conn) -> None:
                 ADD COLUMN IF NOT EXISTS pc1 NUMERIC(10,6),
                 ADD COLUMN IF NOT EXISTS pc2 NUMERIC(10,6)
         """)
+        # Seed recommendation_rules with defaults (no-op if rows already exist)
+        cur.execute("""
+            INSERT INTO recommendation_rules (rule_name, value, description) VALUES
+                ('dell_affinity_threshold', 0.3,    'Minimum Dell click share (0–1) to pin brand filter to Dell'),
+                ('high_price_threshold',   2000.0,  'avg_price above this (€) → sort by price descending'),
+                ('low_price_threshold',    500.0,   'avg_price below this (€) → sort by price ascending')
+            ON CONFLICT (rule_name) DO NOTHING
+        """)
     conn.commit()
     logger.info("PostgreSQL schema initialised")
+
+
+# ---------------------------------------------------------------------------
+# Recommendation rules
+# ---------------------------------------------------------------------------
+
+def load_recommendation_rules(conn) -> dict:
+    """Return {rule_name: float} for all rows in recommendation_rules."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT rule_name, value FROM recommendation_rules")
+        return {name: float(val) for name, val in cur.fetchall()}
 
 
 # ---------------------------------------------------------------------------
