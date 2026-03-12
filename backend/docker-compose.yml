@@ -128,10 +128,9 @@ services:
     container_name: mock-data
     environment:
       INGEST_URL: http://ingest:8000/events
-    command: >
-      python generate_mock_data.py
-      --users ${MOCK_USERS:-5}
-      --rate ${MOCK_RATE:-1.0}
+      MOCK_USERS: ${MOCK_USERS:-5}
+      MOCK_RATE: ${MOCK_RATE:-1.0}
+    command: python generate_mock_data.py --users $MOCK_USERS --rate $MOCK_RATE
     depends_on:
       - ingest
     networks:
