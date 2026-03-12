@@ -10,6 +10,7 @@ export default function Home() {
     const [viewBrand, setViewBrand] = useState('all');
     const [sortOrder, setSortOrder] = useState('default');
     const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
+    const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string } | null>(null);
 
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
@@ -22,11 +23,20 @@ export default function Home() {
         return matchCategory && matchCategoryCode && matchBrand;
       });
 
-      if (sortOrder === 'price-asc') {
-        filtered = [...filtered].sort((a, b) => a.price - b.price);
-      } else if (sortOrder === 'price-desc') {
-        filtered = [...filtered].sort((a, b) => b.price - a.price);
-      }
+      filtered = [...filtered].sort((a, b) => {
+        // Boost: items matching the cluster's preferred category/brand surface first
+        if (boostPrefs) {
+          const aScore = (a.product_category === boostPrefs.productCategory ? 2 : 0)
+                       + (a.brand === boostPrefs.brand ? 1 : 0);
+          const bScore = (b.product_category === boostPrefs.productCategory ? 2 : 0)
+                       + (b.brand === boostPrefs.brand ? 1 : 0);
+          if (bScore !== aScore) return bScore - aScore;
+        }
+        // Secondary: explicit price sort
+        if (sortOrder === 'price-asc') return a.price - b.price;
+        if (sortOrder === 'price-desc') return b.price - a.price;
+        return 0;
+      });
 
       setDisplayedProducts(filtered);
     };
@@ -52,8 +62,9 @@ export default function Home() {
             if (!res.ok) return;
             const { filters } = await res.json();
             if (!filters) return;
+            setBoostPrefs({ productCategory: filters.productCategory ?? "all", brand: filters.brand ?? "all" });
+            if (filters.productCategory && filters.productCategory !== "all") setViewCategory(filters.productCategory);
             if (filters.categoryCode && filters.categoryCode !== "all") setViewCategoryCode(filters.categoryCode);
-            if (filters.brand && filters.brand !== "all") setViewBrand(filters.brand);
             if (filters.sortOrder && filters.sortOrder !== "default") setSortOrder(filters.sortOrder);
           } catch (_) {
             // Preferences are best-effort; silently fall back to defaults
@@ -64,7 +75,7 @@ export default function Home() {
 
       useEffect(() => {
         updateProducts();
-      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder]);
+      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs]);
   return (
     <>
       <div className="overlay" data-overlay></div>

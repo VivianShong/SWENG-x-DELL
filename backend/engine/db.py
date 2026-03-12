@@ -96,18 +96,19 @@ CREATE TABLE IF NOT EXISTS user_clusters (
 );
 
 CREATE TABLE IF NOT EXISTS raw_events (
-    id            SERIAL PRIMARY KEY,
-    event_time    TIMESTAMPTZ  NOT NULL,
-    event_type    VARCHAR(50)  NOT NULL,
-    user_id       BIGINT       NOT NULL,
-    user_session  VARCHAR(255) NOT NULL,
-    product_id    INTEGER,
-    brand         VARCHAR(100),
-    price         NUMERIC(10,2),
-    category_code VARCHAR(255),
-    product_name  TEXT,
-    raw_payload   JSONB        NOT NULL,
-    ingested_at   TIMESTAMPTZ  DEFAULT NOW()
+    id               SERIAL PRIMARY KEY,
+    event_time       TIMESTAMPTZ  NOT NULL,
+    event_type       VARCHAR(50)  NOT NULL,
+    user_id          BIGINT       NOT NULL,
+    user_session     VARCHAR(255) NOT NULL,
+    product_id       INTEGER,
+    brand            VARCHAR(100),
+    price            NUMERIC(10,2),
+    category_code    VARCHAR(255),
+    product_category VARCHAR(100),
+    product_name     TEXT,
+    raw_payload      JSONB        NOT NULL,
+    ingested_at      TIMESTAMPTZ  DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS user_features (
@@ -156,12 +157,19 @@ def init_schema(conn) -> None:
                 ADD COLUMN IF NOT EXISTS pc1 NUMERIC(10,6),
                 ADD COLUMN IF NOT EXISTS pc2 NUMERIC(10,6)
         """)
+        # Add product_category to raw_events if migrating from an older schema
+        cur.execute("""
+            ALTER TABLE raw_events
+                ADD COLUMN IF NOT EXISTS product_category VARCHAR(100)
+        """)
         # Seed recommendation_rules with defaults (no-op if rows already exist)
         cur.execute("""
             INSERT INTO recommendation_rules (rule_name, value, description) VALUES
-                ('dell_affinity_threshold', 0.3,    'Minimum Dell click share (0–1) to pin brand filter to Dell'),
-                ('high_price_threshold',   2000.0,  'avg_price above this (€) → sort by price descending'),
-                ('low_price_threshold',    500.0,   'avg_price below this (€) → sort by price ascending')
+                ('dell_affinity_threshold',   0.3,    'Minimum Dell click share (0–1) to boost brand to Dell'),
+                ('high_price_threshold',      2000.0, 'avg_price above this (€) → sort by price descending'),
+                ('low_price_threshold',       500.0,  'avg_price below this (€) → sort by price ascending'),
+                ('gaming_affinity_threshold', 0.4,    'Minimum gaming click share (0–1) to classify cluster as gaming'),
+                ('business_price_threshold',  1200.0, 'avg_price above this (€) classifies laptop/monitor clusters as business rather than consumer')
             ON CONFLICT (rule_name) DO NOTHING
         """)
     conn.commit()
@@ -191,6 +199,11 @@ def insert_raw_events(conn, events: list) -> None:
     rows = []
     for event in events:
         product_details = event.get("product_details") or {}
+        # product_category can be top-level or inside product_details.category
+        product_category = (
+            event.get("product_category")
+            or product_details.get("category")
+        )
         rows.append((
             event.get("event_time"),
             event.get("event_type", "unknown"),
@@ -200,6 +213,7 @@ def insert_raw_events(conn, events: list) -> None:
             event.get("brand"),
             event.get("price"),
             event.get("category_code"),
+            product_category,
             product_details.get("name"),
             json.dumps(event),
         ))
@@ -207,8 +221,8 @@ def insert_raw_events(conn, events: list) -> None:
     sql = """
         INSERT INTO raw_events
             (event_time, event_type, user_id, user_session,
-             product_id, brand, price, category_code, product_name, raw_payload)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             product_id, brand, price, category_code, product_category, product_name, raw_payload)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     with conn.cursor() as cur:
         cur.executemany(sql, rows)

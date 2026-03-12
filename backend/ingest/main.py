@@ -26,6 +26,8 @@ class Event(BaseModel):
     price: Optional[float] = None
     category_code: Optional[str] = None
     product_details: Optional[Dict[str, Any]] = None
+    # Top-level product category (consumer / business / gaming / enterprise)
+    product_category: Optional[str] = None
     # Extra interaction details (e.g. click metadata)
     interaction: Optional[Dict[str, Any]] = None
 
@@ -438,15 +440,15 @@ def get_preferences(user_session: str):
     try:
         cluster_id = redis_client.hget(f"user:{user_session}", "cluster_id")
 
-        default_filters = {"categoryCode": "all", "brand": "all", "sortOrder": "default"}
+        default_filters = {"productCategory": "all", "categoryCode": "all", "brand": "all", "sortOrder": "default"}
 
         if cluster_id is None:
-            return {"user_session": user_session, "cluster_id": None, "filters": default_filters}
+            return {"user_session": user_session, "cluster_id": None, "filters": default_filters, "is_default_cluster": True}
 
         preset_json = redis_client.get(f"cluster_filters:{cluster_id}")
         filters = json.loads(preset_json) if preset_json else default_filters
 
-        return {"user_session": user_session, "cluster_id": int(cluster_id), "filters": filters}
+        return {"user_session": user_session, "cluster_id": int(cluster_id), "filters": filters, "is_default_cluster": redis_client.hget(f"user:{user_session}", "cluster_id") is None}
     except Exception as e:
         logger.error(f"Error retrieving preferences for {user_session}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
