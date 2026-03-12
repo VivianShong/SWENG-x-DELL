@@ -47,7 +47,16 @@ dotenv.load_dotenv()
 # Connect to Kafka and automatically serialize dicts to JSON
 producer = KafkaProducer(
     bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVER"),
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
+    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+    # * Route messages by user_session so all events for a session land on the same partition
+    key_serializer=lambda k: k.encode("utf-8") if k else None,
+    # * Performance tuning: batch up to 5ms or 32KB before sending
+    linger_ms=5,
+    batch_size=32768,
+    # * Compress batches to reduce network overhead
+    compression_type="gzip",
+    # * Only wait for the leader to acknowledge — no need for full ISR in single-node dev
+    acks=1,
 )
 
 # Connect to Redis for reading personas
@@ -179,12 +188,9 @@ def ingest(event: Event):
 
         logger.info(f"Forwarding event to Kafka: {event_dict}")
 
-        # Send event to the Kafka topic
+        # * Send event keyed by user_session — guarantees same session always hits same partition
         kafka_send_start = time.time()
-        producer.send("user-events", event_dict)
-
-        # Force send immediately (no buffering)
-        producer.flush()
+        producer.send("user-events", key=event.user_session, value=event_dict)
         kafka_send_duration = (time.time() - kafka_send_start) * 1000
 
         total_duration = (time.time() - ingest_start) * 1000
