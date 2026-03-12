@@ -165,15 +165,15 @@ console.log("[Tracker] Loaded");
           event_time: new Date().toISOString(),
           event_type: "cart",
           product_id: parseInt(productId),
+          category_code: productClicked["category_code"],
+          product_category: productClicked["product_category"],
+          brand: productClicked["brand"],
+          price: productClicked["price"],
           user_id: parseInt(userId),
           user_session: sessionId,
           product_details: {
               name: productClicked["name"],
               description: productClicked["description"],
-              price: productClicked["price"],
-              brand: productClicked["brand"],
-              category: productClicked["product_category"],
-              category_code: productClicked["category_code"]
             }
         };
 
@@ -195,15 +195,15 @@ console.log("[Tracker] Loaded");
           event_time: new Date().toISOString(),
           event_type: "buy",
           product_id: parseInt(productId),
+          category_code: productClicked["category_code"],
+          product_category: productClicked["product_category"],
+          brand: productClicked["brand"],
+          price: productClicked["price"],
           user_id: parseInt(userId),
           user_session: sessionId,
           product_details: {
               name: productClicked["name"],
               description: productClicked["description"],
-              price: productClicked["price"],
-              brand: productClicked["brand"],
-              category: productClicked["product_category"],
-              category_code: productClicked["category_code"]
             }
         };
 

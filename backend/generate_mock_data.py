@@ -108,6 +108,7 @@ def build_event(user_id: int, session_id: str, archetype: str) -> dict:
         "event_type": event_type,
         "product_id": product["id"],
         "category_code": product["category_code"],
+        "product_category": product["product_category"],
         "brand": product["brand"],
         "price": jitter_price(product["price"]),
         "user_id": user_id,
