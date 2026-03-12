@@ -438,30 +438,109 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                 color: "#000000",
               }}
             >
-              <label>Cluster name: </label><input style={{
-                outline: "1px solid black"
-              }} name="newNameInput"></input><br/>
-              <label>Filter category: </label><select>
-              {clusterSummary.top_categories.map(([name, score]) => (
-                <option value={name} key={name}>
-                  {name}
-                </option>
-              ))}
-              </select><br/>
-              <label>Filter brands: </label><select>
-              {clusterSummary.top_brands.map(([name, score]) => (
-                <option value={name} key={name}>
-                  {name}
-                </option>
-              ))}
-              </select><br/>
-              <label>Filter price: </label><select>
-              {clusterSummary.top_price_tiers.map(([name, score]) => (
-                <option value={name} key={name}>
-                  {name}
-                </option>
-              ))}
-              </select>
+              <div
+  style={{
+    display: "flex",
+    flexDirection: "column",
+    gap: 16,
+    marginTop: 10
+  }}
+>
+
+  {/* Cluster Name */}
+  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
+      Cluster name
+    </label>
+    <input
+      name="newNameInput"
+      placeholder="Enter cluster name"
+      style={{
+        padding: "8px 10px",
+        borderRadius: 6,
+        border: "1px solid #d0d8e4",
+        fontSize: 13,
+        outline: "none",
+        transition: "border 0.15s",
+      }}
+      onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
+      onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
+    />
+  </div>
+
+  {/* Category Filter */}
+  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
+      Filter category
+    </label>
+    <select
+      style={{
+        padding: "8px 10px",
+        borderRadius: 6,
+        border: "1px solid #d0d8e4",
+        fontSize: 13,
+        background: "white",
+      }}
+    >
+      <option value="">All categories</option>
+
+      {clusterSummary.top_categories.map(([name]) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </select>
+  </div>
+
+  {/* Brand Filter */}
+  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
+      Filter brands
+    </label>
+    <select
+      style={{
+        padding: "8px 10px",
+        borderRadius: 6,
+        border: "1px solid #d0d8e4",
+        fontSize: 13,
+        background: "white",
+      }}
+    >
+      <option value="">All brands</option>
+
+      {clusterSummary.top_brands.map(([name]) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </select>
+  </div>
+
+  {/* Price Filter */}
+  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
+      Filter price tier
+    </label>
+    <select
+      style={{
+        padding: "8px 10px",
+        borderRadius: 6,
+        border: "1px solid #d0d8e4",
+        fontSize: 13,
+        background: "white",
+      }}
+    >
+      <option value="">All price tiers</option>
+
+      {clusterSummary.top_price_tiers.map(([name]) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </select>
+  </div>
+
+</div>
             </div>
 
             <div style={{ marginTop: 20, textAlign: "right" }}>
