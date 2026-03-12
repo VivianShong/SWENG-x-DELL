@@ -425,6 +425,70 @@ def _pg_reconnect() -> None:
     logger.error("Could not reconnect to PostgreSQL — skipping PG writes for this batch")
 
 
+def _assign_predicted_clusters(sessions: list) -> None:
+    """For sessions not yet in user_clusters, predict cluster via the in-memory K-means model."""
+    if not sessions or not _baselines:
+        return
+    try:
+        conn = psycopg2.connect(**_pg_conn_params)
+        try:
+            with conn.cursor() as cur:
+                # * Find which sessions already have a cluster assignment
+                cur.execute(
+                    "SELECT user_session FROM user_clusters WHERE user_session = ANY(%s)",
+                    (sessions,),
+                )
+                already_clustered = {row[0] for row in cur.fetchall()}
+                new_sessions = [s for s in sessions if s not in already_clustered]
+                if not new_sessions:
+                    return
+
+                # * Load their features from PostgreSQL
+                cols_sql = ", ".join(["user_session"] + clustering.CLUSTER_FEATURES)
+                cur.execute(
+                    f"SELECT {cols_sql} FROM user_features WHERE user_session = ANY(%s)",
+                    (new_sessions,),
+                )
+                rows = cur.fetchall()
+
+            if not rows:
+                return
+
+            inserts = []
+            for row in rows:
+                session = row[0]
+                features = {
+                    clustering.CLUSTER_FEATURES[i]: row[i + 1]
+                    for i in range(len(clustering.CLUSTER_FEATURES))
+                }
+                cluster_id = clustering.predict_cluster(features, _baselines)
+                if cluster_id is not None:
+                    inserts.append((session, cluster_id))
+
+            if inserts:
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        "INSERT INTO user_clusters (user_session, cluster_id, pc1, pc2) "
+                        "VALUES (%s, %s, 0.0, 0.0) "
+                        "ON CONFLICT (user_session) DO NOTHING",
+                        inserts,
+                    )
+                conn.commit()
+                # * Also cache cluster_id in Redis for fast API access
+                for session, cluster_id in inserts:
+                    try:
+                        redis_client.hset(f"user:{session}", "cluster_id", str(cluster_id))
+                    except Exception:
+                        pass
+                logger.info(
+                    "Predicted and assigned clusters for %d new sessions", len(inserts)
+                )
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.error("Failed to assign predicted clusters: %s", exc)
+
+
 def flush_batch(batch: list) -> None:
     """Process a full batch: update Redis per event, then bulk-write to PostgreSQL."""
     if not batch:
@@ -445,6 +509,11 @@ def flush_batch(batch: list) -> None:
             pg_conn.rollback()
         except Exception:
             pass
+        return
+
+    # * Predict cluster for any new sessions in this batch
+    sessions = list({e["user_session"] for e in batch if e.get("user_session")})
+    _assign_predicted_clusters(sessions)
 
 
 # ---------------------------------------------------------------------------

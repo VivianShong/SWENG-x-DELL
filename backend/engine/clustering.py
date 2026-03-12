@@ -10,6 +10,7 @@ Clustering: sklearn KMeans, intended to run daily via a background thread.
 
 import logging
 import os
+from typing import Optional
 
 import numpy as np
 from sklearn.cluster import KMeans
@@ -18,6 +19,10 @@ from sklearn.decomposition import PCA
 from db import KNOWN_CATEGORIES, _slug
 
 logger = logging.getLogger(__name__)
+
+# * In-memory fitted model — populated by run_kmeans(), used by predict_cluster()
+_fitted_km: Optional[KMeans] = None
+_fitted_baseline_vec: Optional[np.ndarray] = None
 
 _BEHAVIOR_FEATURES = [
     "total_events",
@@ -135,6 +140,11 @@ def run_kmeans(conn, baselines: dict) -> None:
     km = KMeans(n_clusters=N_CLUSTERS, random_state=42, n_init=10)
     labels = km.fit_predict(X).tolist()
 
+    # * Keep the fitted model in memory for real-time prediction of new users
+    global _fitted_km, _fitted_baseline_vec
+    _fitted_km = km
+    _fitted_baseline_vec = baseline_vec
+
     # PCA to 2D for visualisation (always on the same normalised matrix)
     n_components = min(2, X.shape[1], X.shape[0])
     pca = PCA(n_components=n_components, random_state=42)
@@ -156,3 +166,24 @@ def run_kmeans(conn, baselines: dict) -> None:
         )
     conn.commit()
     logger.info("K-means + PCA complete: %d users → %d clusters", len(sessions), N_CLUSTERS)
+
+
+# ---------------------------------------------------------------------------
+# * Real-time prediction for new users
+# ---------------------------------------------------------------------------
+
+def predict_cluster(user_features: dict, baselines: dict) -> Optional[int]:
+    """Predict the nearest K-means cluster for a single user's feature dict.
+
+    Uses the in-memory fitted model from the last run_kmeans() call.
+    Returns None if the model hasn't been trained yet.
+    """
+    if _fitted_km is None or not baselines:
+        return None
+    row = np.array(
+        [[float(user_features.get(f, 0) or 0) for f in CLUSTER_FEATURES]],
+        dtype=np.float64,
+    )
+    bv = np.array([max(baselines.get(f, 0.0), 1e-9) for f in CLUSTER_FEATURES])
+    X = np.clip(row / bv, 0.0, 1.0)
+    return int(_fitted_km.predict(X)[0])
