@@ -228,10 +228,13 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
   const { points, total_users, n_clusters, cluster_sizes, cluster_summaries } = data;
   const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
   const [renameClusterId, setRenameClusterId] = useState<number | null>(null);
+  const [clusterSummary, setSummary] = useState<any>();
 
-  function toggleRename(id: number) {
-  setRenameClusterId(id);
-}
+  function toggleRename(id: number, summary: any) {
+    setRenameClusterId(id);
+    setSummary(summary);
+    console.log(summary);
+  }
 
   const pc1s = points.map((p) => p.pc1);
   const pc2s = points.map((p) => p.pc2);
@@ -373,7 +376,7 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   {/* Cluster header row */}
                   <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "#f8fafc" }}>
                     <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1 }} onClick={() => toggleRename(id)}>Cluster {id}</span>
+                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1 }} onClick={() => toggleRename(id, summary)}>Cluster {id}</span>
                     <div style={{ width: 80, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
                       <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
                     </div>
@@ -417,7 +420,7 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
               background: "white",
               borderRadius: 12,
               padding: 28,
-              width: 420,
+              width: 840,
               boxShadow: "0 20px 60px rgba(0,0,0,0.2)",
             }}
           >
@@ -437,7 +440,28 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
             >
               <label>Cluster name: </label><input style={{
                 outline: "1px solid black"
-              }} name="newNameInput"></input>
+              }} name="newNameInput"></input><br/>
+              <label>Filter category: </label><select>
+              {clusterSummary.top_categories.map(([name, score]) => (
+                <option value={name} key={name}>
+                  {name}
+                </option>
+              ))}
+              </select><br/>
+              <label>Filter brands: </label><select>
+              {clusterSummary.top_brands.map(([name, score]) => (
+                <option value={name} key={name}>
+                  {name}
+                </option>
+              ))}
+              </select><br/>
+              <label>Filter price: </label><select>
+              {clusterSummary.top_price_tiers.map(([name, score]) => (
+                <option value={name} key={name}>
+                  {name}
+                </option>
+              ))}
+              </select>
             </div>
 
             <div style={{ marginTop: 20, textAlign: "right" }}>
