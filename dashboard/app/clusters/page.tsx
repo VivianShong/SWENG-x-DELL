@@ -15,6 +15,12 @@ const CLUSTER_COLORS = [
   "#ec4899", // pink
 ];
 
+interface RecommendationRule {
+  rule_name: string;
+  value: number;
+  description: string;
+}
+
 interface ClusterPoint {
   user_session: string;
   cluster_id: number;
@@ -30,12 +36,21 @@ interface ClusterSummary {
   avg_price: number;
 }
 
+interface ClusterFilters {
+  productCategory: string;
+  categoryCode: string;
+  brand: string;
+  sortOrder: string;
+}
+
 interface ClustersResponse {
   points: ClusterPoint[];
   total_users: number;
   n_clusters: number;
   cluster_sizes: Record<string, number>;
   cluster_summaries: Record<string, ClusterSummary>;
+  cluster_names: Record<string, string>;
+  cluster_filters: Record<string, ClusterFilters>;
 }
 
 interface Tooltip {
@@ -258,17 +273,105 @@ function StatSection({ title, items, color, shortLabel = false }: {
   );
 }
 
+const DEFAULT_FILTERS: ClusterFilters = { productCategory: "all", categoryCode: "all", brand: "all", sortOrder: "default" };
+
+const SORT_OPTIONS = [
+  { value: "default",    label: "Default" },
+  { value: "price-asc",  label: "Price: Low to High" },
+  { value: "price-desc", label: "Price: High to Low" },
+  { value: "popularity", label: "Popularity (Most Purchased)" },
+];
+
 function ClusterContent({ data }: { data: ClustersResponse }) {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const { points, total_users, n_clusters, cluster_sizes, cluster_summaries } = data;
   const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
+
+  // Cluster names — start from server data, updated on save
+  const [clusterNames, setClusterNames] = useState<Record<string, string>>(data.cluster_names ?? {});
+
+  // Modal state
   const [renameClusterId, setRenameClusterId] = useState<number | null>(null);
   const [clusterSummary, setSummary] = useState<any>();
+  const [modalName, setModalName] = useState("");
+  const [modalFilters, setModalFilters] = useState<ClusterFilters>(DEFAULT_FILTERS);
+  const [modalSaving, setModalSaving] = useState(false);
+  const [modalFeedback, setModalFeedback] = useState("");
+
+  // Recommendation rules
+  const [rules, setRules] = useState<RecommendationRule[]>([]);
+  const [ruleEdits, setRuleEdits] = useState<Record<string, string>>({});
+  const [ruleSaving, setRuleSaving] = useState<Record<string, boolean>>({});
+  const [ruleFeedback, setRuleFeedback] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    fetch(`${API_BASE}/recommendation-rules`)
+      .then((r) => r.json())
+      .then((d) => {
+        const fetched: RecommendationRule[] = d.rules ?? [];
+        setRules(fetched);
+        const edits: Record<string, string> = {};
+        fetched.forEach((r) => { edits[r.rule_name] = String(r.value); });
+        setRuleEdits(edits);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function saveRule(ruleName: string) {
+    const raw = ruleEdits[ruleName];
+    const value = parseFloat(raw);
+    if (isNaN(value)) return;
+    setRuleSaving((s) => ({ ...s, [ruleName]: true }));
+    try {
+      const res = await fetch(`${API_BASE}/recommendation-rules/${ruleName}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value }),
+      });
+      if (res.ok) {
+        setRules((prev) => prev.map((r) => r.rule_name === ruleName ? { ...r, value } : r));
+        setRuleFeedback((f) => ({ ...f, [ruleName]: "Saved" }));
+        setTimeout(() => setRuleFeedback((f) => ({ ...f, [ruleName]: "" })), 2000);
+      } else {
+        setRuleFeedback((f) => ({ ...f, [ruleName]: "Error" }));
+      }
+    } catch {
+      setRuleFeedback((f) => ({ ...f, [ruleName]: "Error" }));
+    } finally {
+      setRuleSaving((s) => ({ ...s, [ruleName]: false }));
+    }
+  }
 
   function toggleRename(id: number, summary: any) {
+    const existing = data.cluster_filters?.[String(id)] ?? DEFAULT_FILTERS;
     setRenameClusterId(id);
     setSummary(summary);
-    console.log(summary);
+    setModalName(data.cluster_names?.[String(id)] ?? "");
+    setModalFilters({ ...DEFAULT_FILTERS, ...existing });
+    setModalFeedback("");
+  }
+
+  async function saveClusterConfig() {
+    if (renameClusterId === null) return;
+    setModalSaving(true);
+    try {
+      const res = await fetch(`${API_BASE}/clusters/${renameClusterId}/config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: modalName, filters: modalFilters }),
+      });
+      if (res.ok) {
+        setClusterNames((prev) => ({ ...prev, [String(renameClusterId)]: modalName }));
+        setModalFeedback("Saved");
+        setTimeout(() => setModalFeedback(""), 2000);
+      } else {
+        setModalFeedback("Error saving");
+      }
+    } catch {
+      setModalFeedback("Error saving");
+    } finally {
+      setModalSaving(false);
+    }
   }
 
   const pc1s = points.map((p) => p.pc1);
@@ -411,7 +514,9 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   {/* Cluster header row */}
                   <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "#f8fafc" }}>
                     <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1 }} onClick={() => toggleRename(id, summary)}>Cluster {id}</span>
+                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1, cursor: "pointer" }} onClick={() => toggleRename(id, summary)}>
+                      {clusterNames[String(id)] || `Cluster ${id}`}
+                    </span>
                     <div style={{ width: 80, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
                       <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
                     </div>
@@ -460,7 +565,10 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
             }}
           >
             <h3 style={{ fontWeight: 700, marginBottom: 20 }}>
-              Cluster {renameClusterId}
+              {clusterNames[String(renameClusterId)] || `Cluster ${renameClusterId}`}
+              <span style={{ fontSize: "0.75rem", fontWeight: 400, color: "#8a97a8", marginLeft: 10 }}>
+                id: {renameClusterId}
+              </span>
             </h3>
 
             <div style={{ display: "flex", gap: 24 }}>
@@ -555,73 +663,146 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Cluster name</label>
                   <input
-                    name="newNameInput"
-                    placeholder="Enter cluster name"
-                    style={{
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      border: "1px solid #d0d8e4",
-                      fontSize: 13,
-                      outline: "none",
-                      transition: "border 0.15s",
-                    }}
+                    value={modalName}
+                    onChange={(e) => setModalName(e.target.value)}
+                    placeholder={`Cluster ${renameClusterId}`}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, outline: "none" }}
                     onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
                     onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
                   />
                 </div>
 
-                {/* Category Filter */}
+                {/* Category filter — product_category, matches frontend "Category" dropdown */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Filter category</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Category</label>
                   <select
+                    value={modalFilters.productCategory}
+                    onChange={(e) => setModalFilters((f) => ({ ...f, productCategory: e.target.value }))}
                     style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
                   >
-                    <option value="">All categories</option>
+                    <option value="all">All</option>
+                    {["consumer", "gaming", "business", "enterprise"].map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Type filter — category_code, matches frontend "Type" dropdown */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Type</label>
+                  <select
+                    value={modalFilters.categoryCode}
+                    onChange={(e) => setModalFilters((f) => ({ ...f, categoryCode: e.target.value }))}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                  >
+                    <option value="all">All</option>
                     {clusterSummary?.top_categories.map(([name]: [string, number]) => (
                       <option key={name} value={name}>{name}</option>
                     ))}
                   </select>
                 </div>
 
-                {/* Brand Filter */}
+                {/* Brand filter — matches frontend "Brand" dropdown */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Filter brand</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Brand</label>
                   <select
+                    value={modalFilters.brand}
+                    onChange={(e) => setModalFilters((f) => ({ ...f, brand: e.target.value }))}
                     style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
                   >
-                    <option value="">All brands</option>
+                    <option value="all">All</option>
                     {clusterSummary?.top_brands.map(([name]: [string, number]) => (
                       <option key={name} value={name}>{name}</option>
                     ))}
                   </select>
                 </div>
 
-                {/* Price Tier Filter */}
+                {/* Sort order — matches frontend sort options */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Filter price tier</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Sort order</label>
                   <select
+                    value={modalFilters.sortOrder}
+                    onChange={(e) => setModalFilters((f) => ({ ...f, sortOrder: e.target.value }))}
                     style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
                   >
-                    <option value="">All price tiers</option>
-                    {clusterSummary?.top_price_tiers.map(([name]: [string, number]) => (
-                      <option key={name} value={name}>{name}</option>
+                    {SORT_OPTIONS.map(({ value, label }) => (
+                      <option key={value} value={value}>{label}</option>
                     ))}
                   </select>
                 </div>
               </div>
             </div>
 
-            <div style={{ marginTop: 20, textAlign: "right" }}>
+            <div style={{ marginTop: 20, display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
+              {modalFeedback && (
+                <span style={{ fontSize: "0.82rem", color: modalFeedback === "Saved" ? "#10b981" : "#ef4444" }}>
+                  {modalFeedback}
+                </span>
+              )}
+              <button className="btn btn-sm btn-secondary" onClick={() => setRenameClusterId(null)}>
+                Cancel
+              </button>
               <button
-                className="btn btn-sm btn-secondary"
-                onClick={() => setRenameClusterId(null)}
+                className="btn btn-sm btn-primary"
+                style={{ background: "#0076CE", border: "none", color: "white", borderRadius: 6, padding: "6px 18px", fontWeight: 600, cursor: "pointer" }}
+                onClick={saveClusterConfig}
+                disabled={modalSaving}
               >
-                Close
+                {modalSaving ? "Saving…" : "Save"}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* ── Recommendation Rules Editor ── */}
+      <div className="section-card" style={{ marginTop: 20 }}>
+        <div className="section-title">⚙️ Recommendation Rules</div>
+        <div className="section-divider"></div>
+        {rules.length === 0 ? (
+          <div style={{ color: "#a0aab4", fontSize: "0.88rem" }}>No rules found — is the ingest service running?</div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
+            {rules.map((rule) => (
+              <div key={rule.rule_name} style={{ background: "#f8fafc", border: "1px solid #e8ecf0", borderRadius: 10, padding: 16 }}>
+                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#0076CE", marginBottom: 4, fontFamily: "monospace" }}>
+                  {rule.rule_name}
+                </div>
+                <div style={{ fontSize: "0.78rem", color: "#6b7a8d", marginBottom: 12, lineHeight: 1.5 }}>
+                  {rule.description}
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="number"
+                    value={ruleEdits[rule.rule_name] ?? String(rule.value)}
+                    onChange={(e) => setRuleEdits((prev) => ({ ...prev, [rule.rule_name]: e.target.value }))}
+                    style={{
+                      flex: 1, padding: "6px 10px", borderRadius: 6,
+                      border: "1px solid #d0d8e4", fontSize: 13, outline: "none",
+                    }}
+                    onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
+                    onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
+                    step="any"
+                  />
+                  <button
+                    className="btn btn-sm btn-primary"
+                    style={{ background: "#0076CE", border: "none", borderRadius: 6, padding: "6px 14px", color: "white", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+                    onClick={() => saveRule(rule.rule_name)}
+                    disabled={ruleSaving[rule.rule_name]}
+                  >
+                    {ruleSaving[rule.rule_name] ? "…" : "Save"}
+                  </button>
+                  {ruleFeedback[rule.rule_name] && (
+                    <span style={{ fontSize: "0.78rem", color: ruleFeedback[rule.rule_name] === "Saved" ? "#10b981" : "#ef4444", whiteSpace: "nowrap" }}>
+                      {ruleFeedback[rule.rule_name]}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </>
   );
 }
