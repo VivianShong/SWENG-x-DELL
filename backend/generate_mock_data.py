@@ -49,12 +49,12 @@ PRODUCTS = [
     {"id": 10, "name": "PowerEdge T350 Server",            "description": "Entry-level tower server designed for small businesses, offering reliability and scalability for file sharing, backups, and applications.",                 "price": 1899.99,  "category_code": "electronics.server",       "brand": "dell",       "product_category": "enterprise"},
 ]
 
-# Persona archetypes bias certain product categories to produce realistic personas
+# Persona archetypes bias both category_code and product_category to produce distinct clusters
 ARCHETYPES = {
-    "gamer":          {"brands": ["alienware"], "categories": ["electronics.desktop", "electronics.monitor"], "weight": 0.25},
-    "business":       {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.accessories", "electronics.monitor"], "weight": 0.30},
-    "enterprise":     {"brands": ["dell"],      "categories": ["electronics.workstation", "electronics.server"], "weight": 0.20},
-    "casual_browser": {"brands": ["dell", "alienware"], "categories": None, "weight": 0.25},
+    "gamer":      {"brands": ["alienware"], "categories": ["electronics.desktop", "electronics.monitor"], "product_categories": ["gaming"],      "weight": 0.25},
+    "business":   {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.accessories", "electronics.monitor"], "product_categories": ["business"],    "weight": 0.30},
+    "enterprise": {"brands": ["dell"],      "categories": ["electronics.workstation", "electronics.server"], "product_categories": ["enterprise"],  "weight": 0.20},
+    "consumer":   {"brands": ["dell"],      "categories": ["electronics.laptop"],  "product_categories": ["consumer"],   "weight": 0.25},
 }
 
 # Event type probabilities — view is most common
@@ -81,10 +81,18 @@ def now_iso() -> str:
 
 
 def pick_product(archetype: str) -> dict:
-    """Pick a product biased toward the user's archetype, with some randomness."""
+    """Pick a product biased toward the user's archetype, with some randomness.
+
+    75% of the time: filter by both category_code and product_category for a clean signal.
+    25% of the time: pick randomly (simulates noise / cross-browsing).
+    """
     spec = ARCHETYPES[archetype]
-    if spec["categories"] and random.random() < 0.75:
-        candidates = [p for p in PRODUCTS if p["category_code"] in spec["categories"]]
+    if random.random() < 0.75:
+        candidates = [
+            p for p in PRODUCTS
+            if (not spec["categories"] or p["category_code"] in spec["categories"])
+            and p["product_category"] in spec["product_categories"]
+        ]
         if candidates:
             return random.choice(candidates)
     return random.choice(PRODUCTS)
