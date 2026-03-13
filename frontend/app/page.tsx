@@ -11,6 +11,7 @@ export default function Home() {
     const [sortOrder, setSortOrder] = useState('default');
     const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
     const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
+    const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
 
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
@@ -36,6 +37,7 @@ export default function Home() {
         const activeSortOrder = sortOrder !== 'default' ? sortOrder : boostPrefs?.sortOrder ?? 'default';
         if (activeSortOrder === 'price-asc') return a.price - b.price;
         if (activeSortOrder === 'price-desc') return b.price - a.price;
+        if (activeSortOrder === 'popularity') return (productPurchases[b.id] ?? 0) - (productPurchases[a.id] ?? 0);
         return 0;
       });
 
@@ -53,6 +55,17 @@ export default function Home() {
           const res = await fetch("/data/metadata.json");
           const data = await res.json();
           setCategories(['all'].concat(data["categories"]));
+        })();
+
+        (async function () {
+          try {
+            const res = await fetch("http://localhost:8010/product-stats");
+            if (!res.ok) return;
+            const { stats } = await res.json();
+            const map: Record<number, number> = {};
+            for (const s of stats) map[s.product_id] = s.purchases;
+            setProductPurchases(map);
+          } catch (_) {}
         })();
 
         (async function () {
@@ -77,7 +90,7 @@ export default function Home() {
 
       useEffect(() => {
         updateProducts();
-      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs]);
+      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases]);
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -162,11 +175,12 @@ export default function Home() {
                   </label>
 
                   <label>
-                    Sort by price:{' '}
+                    Sort:{' '}
                     <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}>
                       <option value="default">Default</option>
-                      <option value="price-asc">Low to High</option>
-                      <option value="price-desc">High to Low</option>
+                      <option value="price-asc">Price: Low to High</option>
+                      <option value="price-desc">Price: High to Low</option>
+                      <option value="popularity">Popularity</option>
                     </select>
                   </label>
                 </div>
