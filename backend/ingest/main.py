@@ -88,39 +88,61 @@ _KNOWN_CATEGORIES = [
     "electronics.monitor", "electronics.server", "electronics.workstation",
 ]
 
+_KNOWN_PRODUCT_CATEGORIES = ["consumer", "business", "gaming", "enterprise"]
+
 def _cat_slug(cat: str) -> str:
     return cat.replace(".", "_").replace("-", "_")
 
 _INTEREST_COLS = [f"interest_{_cat_slug(c)}" for c in _KNOWN_CATEGORIES]
+_PC_INTEREST_COLS = [f"pc_interest_{pc}" for pc in _KNOWN_PRODUCT_CATEGORIES]
 
 
 def _compute_cluster_summaries(cur) -> dict:
-    """Return per-cluster summaries: top categories, brands, price tier."""
-    # Load baselines for normalisation
+    """Return per-cluster summaries: top categories, brands, price tier, product categories."""
+    # Load baselines for normalisation (used for category-code scoring only)
     cur.execute("SELECT feature_name, p99_value FROM feature_baselines")
     baselines = {r[0]: float(r[1]) for r in cur.fetchall()}
 
     interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in _INTEREST_COLS)
+    pc_interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in _PC_INTEREST_COLS)
+
     cur.execute(f"""
         SELECT
             uc.cluster_id,
             AVG(uf.avg_price) AS avg_price,
-            AVG(uf.dell_click_count::float   / NULLIF(uf.total_events::float, 0)) AS dell_affinity,
-            AVG(uf.gaming_click_count::float / NULLIF(uf.total_events::float, 0)) AS gaming_affinity,
-            {interest_sql}
+            {interest_sql},
+            {pc_interest_sql}
         FROM user_clusters uc
         JOIN user_features uf ON uc.user_session = uf.user_session
         GROUP BY uc.cluster_id
         ORDER BY uc.cluster_id
     """)
     col_names = [d[0] for d in cur.description]
+    rows = cur.fetchall()
+
+    # Brand distribution from raw_events — actual brand column, not a proxy
+    cur.execute("""
+        SELECT uc.cluster_id, re.brand, COUNT(*) AS cnt
+        FROM user_clusters uc
+        JOIN raw_events re ON uc.user_session = re.user_session
+        WHERE re.brand IS NOT NULL AND re.brand != ''
+        GROUP BY uc.cluster_id, re.brand
+        ORDER BY uc.cluster_id, cnt DESC
+    """)
+    brand_totals: Dict[str, int] = {}
+    brand_counts: Dict[str, Dict[str, int]] = {}
+    for b_cid, brand, cnt in cur.fetchall():
+        key = str(b_cid)
+        brand_totals[key] = brand_totals.get(key, 0) + cnt
+        brand_counts.setdefault(key, {})[brand] = cnt
+
     summaries: Dict[str, Any] = {}
 
-    for row in cur.fetchall():
+    for row in rows:
         cd = dict(zip(col_names, row))
         cid = str(cd["cluster_id"])
 
-        # Top categories — normalise by p99 baseline, keep those with score > 0
+        # Category-code distribution — normalise by p99 baseline
         cat_scores = []
         for col, cat in zip(_INTEREST_COLS, _KNOWN_CATEGORIES):
             raw = float(cd.get(col) or 0)
@@ -130,15 +152,26 @@ def _compute_cluster_summaries(cur) -> dict:
                 cat_scores.append([cat, score])
         cat_scores.sort(key=lambda x: x[1], reverse=True)
 
-        # Top brands — dell affinity and gaming affinity
-        top_brands = []
-        dell = round(min(float(cd.get("dell_affinity") or 0), 1.0), 2)
-        gaming = round(min(float(cd.get("gaming_affinity") or 0), 1.0), 2)
-        if dell > 0.05:
-            top_brands.append(["dell", dell])
-        if gaming > 0.05:
-            top_brands.append(["gaming", gaming])
-        top_brands.sort(key=lambda x: x[1], reverse=True)
+        # Product category distribution — proportion within the cluster
+        # (avoids p99 baseline making cluster averages look near-zero)
+        total_pc = sum(float(cd.get(col) or 0) for col in _PC_INTEREST_COLS)
+        pc_scores = []
+        if total_pc > 0:
+            for col, pc in zip(_PC_INTEREST_COLS, _KNOWN_PRODUCT_CATEGORIES):
+                raw = float(cd.get(col) or 0)
+                if raw > 0:
+                    pc_scores.append([pc, round(raw / total_pc, 2)])
+        pc_scores.sort(key=lambda x: x[1], reverse=True)
+
+        # Brand distribution — real proportions from raw_events
+        total_brand = brand_totals.get(cid, 0)
+        top_brands: list = []
+        if total_brand > 0:
+            top_brands = sorted(
+                [[b, round(cnt / total_brand, 2)] for b, cnt in brand_counts.get(cid, {}).items()],
+                key=lambda x: x[1],
+                reverse=True,
+            )[:4]
 
         # Price tier
         avg_price = float(cd.get("avg_price") or 0)
@@ -156,8 +189,10 @@ def _compute_cluster_summaries(cur) -> dict:
 
         summaries[cid] = {
             "top_categories": cat_scores[:3],
+            "product_categories": pc_scores,
             "top_brands": top_brands,
             "top_price_tiers": top_price_tiers,
+            "avg_price": round(avg_price, 2),
         }
 
     return summaries

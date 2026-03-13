@@ -24,8 +24,10 @@ interface ClusterPoint {
 
 interface ClusterSummary {
   top_categories: [string, number][];
+  product_categories: [string, number][];
   top_brands: [string, number][];
   top_price_tiers: [string, number][];
+  avg_price: number;
 }
 
 interface ClustersResponse {
@@ -222,6 +224,39 @@ function SummaryRow({ label, items, color }: { label: string; items: [string, nu
   );
 }
 
+
+function StatSection({ title, items, color, shortLabel = false }: {
+  title: string;
+  items: [string, number][];
+  color: string;
+  shortLabel?: boolean;
+}) {
+  const display = shortLabel
+    ? items.map(([name, score]) => [name.split(".").pop() ?? name, score] as [string, number])
+    : items;
+  return (
+    <div>
+      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#4a5568", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.8px" }}>
+        {title}
+      </div>
+      {display.length === 0 ? (
+        <span style={{ color: "#d0d8e4", fontSize: "0.8rem" }}>—</span>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {display.map(([name, score]) => (
+            <div key={name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: "0.75rem", color: "#0d1b2a", minWidth: 80, fontWeight: 500 }}>{name}</span>
+              <div style={{ flex: 1, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+                <div style={{ width: `${Math.round(score * 100)}%`, height: "100%", background: color, borderRadius: 3 }} />
+              </div>
+              <span style={{ color: "#8a97a8", fontSize: "0.75rem", minWidth: 36, textAlign: "right" }}>{Math.round(score * 100)}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ClusterContent({ data }: { data: ClustersResponse }) {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
@@ -420,127 +455,160 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
               background: "white",
               borderRadius: 12,
               padding: 28,
-              width: 840,
+              width: 860,
               boxShadow: "0 20px 60px rgba(0,0,0,0.2)",
             }}
           >
-            <h3 style={{ fontWeight: 700, marginBottom: 16 }}>
+            <h3 style={{ fontWeight: 700, marginBottom: 20 }}>
               Cluster {renameClusterId}
             </h3>
 
-            {/* Blank area for your future content */}
-            <div
-              style={{
-                border: "1px dashed #d0d8e4",
-                borderRadius: 8,
-                padding: 40,
-                textAlign: "center",
-                color: "#000000",
-              }}
-            >
+            <div style={{ display: "flex", gap: 24 }}>
+              {/* ── Left: cluster stats panel ── */}
               <div
-  style={{
-    display: "flex",
-    flexDirection: "column",
-    gap: 16,
-    marginTop: 10
-  }}
->
+                style={{
+                  flex: "0 0 320px",
+                  background: "#f8fafc",
+                  border: "1px solid #e8ecf0",
+                  borderRadius: 10,
+                  padding: 18,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 18,
+                }}
+              >
+                <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1.4px", color: "#0076CE", fontWeight: 600 }}>
+                  Cluster Statistics
+                </div>
 
-  {/* Cluster Name */}
-  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
-      Cluster name
-    </label>
-    <input
-      name="newNameInput"
-      placeholder="Enter cluster name"
-      style={{
-        padding: "8px 10px",
-        borderRadius: 6,
-        border: "1px solid #d0d8e4",
-        fontSize: 13,
-        outline: "none",
-        transition: "border 0.15s",
-      }}
-      onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
-      onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
-    />
-  </div>
+                {clusterSummary && (
+                  <>
+                    {/* Brand distribution */}
+                    <StatSection
+                      title="Brand Distribution"
+                      items={clusterSummary.top_brands}
+                      color={CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}
+                    />
 
-  {/* Category Filter */}
-  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
-      Filter category
-    </label>
-    <select
-      style={{
-        padding: "8px 10px",
-        borderRadius: 6,
-        border: "1px solid #d0d8e4",
-        fontSize: 13,
-        background: "white",
-      }}
-    >
-      <option value="">All categories</option>
+                    {/* Product category distribution */}
+                    <StatSection
+                      title="Category Distribution"
+                      items={clusterSummary.product_categories ?? []}
+                      color={CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}
+                    />
 
-      {clusterSummary.top_categories.map(([name]) => (
-        <option key={name} value={name}>
-          {name}
-        </option>
-      ))}
-    </select>
-  </div>
+                    {/* Category code distribution */}
+                    <StatSection
+                      title="Category Code Distribution"
+                      items={clusterSummary.top_categories}
+                      color={CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}
+                      shortLabel
+                    />
 
-  {/* Brand Filter */}
-  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
-      Filter brands
-    </label>
-    <select
-      style={{
-        padding: "8px 10px",
-        borderRadius: 6,
-        border: "1px solid #d0d8e4",
-        fontSize: 13,
-        background: "white",
-      }}
-    >
-      <option value="">All brands</option>
+                    {/* Price distribution */}
+                    <div>
+                      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#4a5568", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.8px" }}>
+                        Price Distribution
+                      </div>
+                      {clusterSummary.top_price_tiers.length === 0 ? (
+                        <span style={{ color: "#d0d8e4", fontSize: "0.8rem" }}>—</span>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          {clusterSummary.top_price_tiers.map(([tier, score]: [string, number]) => (
+                            <div key={tier} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span
+                                style={{
+                                  background: CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length] + "18",
+                                  border: `1px solid ${CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}44`,
+                                  borderRadius: 4,
+                                  padding: "2px 8px",
+                                  fontSize: "0.75rem",
+                                  fontWeight: 600,
+                                  color: "#0d1b2a",
+                                  minWidth: 72,
+                                  textAlign: "center",
+                                }}
+                              >
+                                {tier}
+                              </span>
+                              <div style={{ flex: 1, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+                                <div style={{ width: `${Math.round(score * 100)}%`, height: "100%", background: CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length], borderRadius: 3 }} />
+                              </div>
+                              <span style={{ color: "#8a97a8", fontSize: "0.75rem", minWidth: 36, textAlign: "right" }}>{Math.round(score * 100)}%</span>
+                            </div>
+                          ))}
+                          {clusterSummary.avg_price > 0 && (
+                            <div style={{ marginTop: 4, fontSize: "0.78rem", color: "#6b7a8d" }}>
+                              Avg price: <strong>€{clusterSummary.avg_price.toFixed(2)}</strong>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
 
-      {clusterSummary.top_brands.map(([name]) => (
-        <option key={name} value={name}>
-          {name}
-        </option>
-      ))}
-    </select>
-  </div>
+              {/* ── Right: form fields ── */}
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
+                {/* Cluster Name */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Cluster name</label>
+                  <input
+                    name="newNameInput"
+                    placeholder="Enter cluster name"
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: 6,
+                      border: "1px solid #d0d8e4",
+                      fontSize: 13,
+                      outline: "none",
+                      transition: "border 0.15s",
+                    }}
+                    onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
+                    onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
+                  />
+                </div>
 
-  {/* Price Filter */}
-  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-    <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>
-      Filter price tier
-    </label>
-    <select
-      style={{
-        padding: "8px 10px",
-        borderRadius: 6,
-        border: "1px solid #d0d8e4",
-        fontSize: 13,
-        background: "white",
-      }}
-    >
-      <option value="">All price tiers</option>
+                {/* Category Filter */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Filter category</label>
+                  <select
+                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                  >
+                    <option value="">All categories</option>
+                    {clusterSummary?.top_categories.map(([name]: [string, number]) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
 
-      {clusterSummary.top_price_tiers.map(([name]) => (
-        <option key={name} value={name}>
-          {name}
-        </option>
-      ))}
-    </select>
-  </div>
+                {/* Brand Filter */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Filter brand</label>
+                  <select
+                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                  >
+                    <option value="">All brands</option>
+                    {clusterSummary?.top_brands.map(([name]: [string, number]) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
 
-</div>
+                {/* Price Tier Filter */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Filter price tier</label>
+                  <select
+                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                  >
+                    <option value="">All price tiers</option>
+                    {clusterSummary?.top_price_tiers.map(([name]: [string, number]) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
 
             <div style={{ marginTop: 20, textAlign: "right" }}>
