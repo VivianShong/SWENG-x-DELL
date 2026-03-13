@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 export default function Dashboard() {
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState<any[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
   const [personas, setPersonas] = useState([]);
@@ -11,19 +11,25 @@ export default function Dashboard() {
   const [highValueProductsViewed, setHighValueProductsViewed] = useState(0);
   const [averagePrice, setAveragePrice] = useState(0);
   const [brandDistribution, setBrandDistribution] = useState({});
+  const [clusterId, setClusterId] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
 
+  const fetchSessions = async () => {
+    const res = await fetch("http://localhost:8010/sessions");
+    const data = await res.json();
+    const sorted = [...(data["users"] ?? [])].sort((a, b) => a["user_id"] - b["user_id"]);
+    setUsers(sorted);
+    setTotalUsers(data["total_users"]);
+  };
+
   useEffect(() => {
-    (async function () {
-      const res = await fetch("http://localhost:8010/sessions");
-      const data = await res.json();
-      setUsers(data["users"]);
-      setTotalUsers(data["total_users"]);
-    })();
+    fetchSessions();
+    const interval = setInterval(fetchSessions, 5000);
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
-    if (users.length > 0) setViewedUser(users[0]["user_id"]);
+    if (users.length > 0 && viewedUser === "") setViewedUser(users[0]["user_id"]);
   }, [users]);
 
   useEffect(() => {
@@ -32,13 +38,15 @@ export default function Dashboard() {
       users.forEach((value) => {
         if (value["user_id"] == viewedUser) data = value;
       });
+      if (!data["sessions"]) return;
       setPersonas(data["sessions"][0]["personas"]);
       setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
       setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
       setHighValueProductsViewed(data["sessions"][0]["statistics"]["high_value_products_viewed"]);
       setBrandDistribution(data["sessions"][0]["statistics"]["brand_distribution"]);
+      setClusterId(data["sessions"][0]["cluster_id"] ?? null);
     }
-  }, [viewedUser]);
+  }, [viewedUser, users]);
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setViewedUser(event.target.value);
@@ -343,6 +351,18 @@ export default function Dashboard() {
               <div className="stat-card-label">Total Users</div>
               <div className="stat-card-value">{totalUsers || "—"}</div>
               <div className="stat-card-sub">Active profiles</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Cluster ID card */}
+        <div className="row g-4 mb-4">
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">🔵</div>
+              <div className="stat-card-label">Cluster ID</div>
+              <div className="stat-card-value">{clusterId !== null ? clusterId : "—"}</div>
+              <div className="stat-card-sub">K-means segment</div>
             </div>
           </div>
         </div>

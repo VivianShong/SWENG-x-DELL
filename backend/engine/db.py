@@ -2,9 +2,9 @@
 
 user_features is a strictly flat, numerical matrix — one row per user_session,
 one column per category interest score + one column per category event-type count +
-aggregated behavioural columns.  No JSON, no arrays, no text.
+behavioural columns.  No JSON, no arrays, no text.
 
-Known product categories (from frontend/public/data/items.json):
+Known category_codes (from frontend/public/data/items.json):
     electronics.accessories
     electronics.desktop
     electronics.laptop
@@ -12,13 +12,21 @@ Known product categories (from frontend/public/data/items.json):
     electronics.server
     electronics.workstation
 
-Column naming convention:
+Known product_categories (top-level grouping):
+    consumer, business, gaming, enterprise
+
+Column naming convention (category_code columns):
     interest_<slug>          — weighted interest score (view*1 + cart*5 + purchase*10)
     view_<slug>              — raw view count
     cart_<slug>              — raw cart count
     purchase_<slug>          — raw purchase count
+    where <slug> = category_code with '.' replaced by '_'
 
-where <slug> = category_code with '.' replaced by '_'.
+Column naming convention (product_category columns):
+    pc_interest_<category>   — weighted interest score per product category
+    pc_view_<category>       — raw view count per product category
+    pc_cart_<category>       — raw cart count per product category
+    pc_purchase_<category>   — raw purchase count per product category
 
 Aggregated (session-level) columns:
     total_events             — total number of events
@@ -39,7 +47,7 @@ logger = logging.getLogger(__name__)
 EVENT_WEIGHTS = {"view": 1, "cart": 5, "purchase": 10, "buy": 10}
 
 # ---------------------------------------------------------------------------
-# Canonical category list — extend here when new categories are added
+# Canonical category lists — extend here when new categories are added
 # ---------------------------------------------------------------------------
 KNOWN_CATEGORIES: list[str] = [
     "electronics.accessories",
@@ -48,6 +56,13 @@ KNOWN_CATEGORIES: list[str] = [
     "electronics.monitor",
     "electronics.server",
     "electronics.workstation",
+]
+
+KNOWN_PRODUCT_CATEGORIES: list[str] = [
+    "consumer",
+    "business",
+    "gaming",
+    "enterprise",
 ]
 
 # SQL column name for a category code
@@ -60,7 +75,7 @@ def _slug(category_code: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _category_columns_ddl() -> str:
-    """Generate DDL fragments for every known category."""
+    """Generate DDL fragments for every known category_code."""
     lines = []
     for cat in KNOWN_CATEGORIES:
         s = _slug(cat)
@@ -73,7 +88,27 @@ def _category_columns_ddl() -> str:
     return "\n".join(lines)
 
 
+def _product_category_columns_ddl() -> str:
+    """Generate DDL fragments for every known product_category."""
+    lines = []
+    for pc in KNOWN_PRODUCT_CATEGORIES:
+        lines += [
+            f"    pc_interest_{pc}  NUMERIC(12,2) NOT NULL DEFAULT 0,",
+            f"    pc_view_{pc}      INTEGER       NOT NULL DEFAULT 0,",
+            f"    pc_cart_{pc}      INTEGER       NOT NULL DEFAULT 0,",
+            f"    pc_purchase_{pc}  INTEGER       NOT NULL DEFAULT 0,",
+        ]
+    return "\n".join(lines)
+
+
 _SCHEMA_SQL = f"""
+CREATE TABLE IF NOT EXISTS recommendation_rules (
+    rule_name   VARCHAR(100)  NOT NULL PRIMARY KEY,
+    value       NUMERIC(12,4) NOT NULL,
+    description TEXT,
+    updated_at  TIMESTAMPTZ   DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS feature_baselines (
     feature_name  VARCHAR(100)  NOT NULL PRIMARY KEY,
     p99_value     NUMERIC(20,6) NOT NULL,
@@ -89,18 +124,19 @@ CREATE TABLE IF NOT EXISTS user_clusters (
 );
 
 CREATE TABLE IF NOT EXISTS raw_events (
-    id            SERIAL PRIMARY KEY,
-    event_time    TIMESTAMPTZ  NOT NULL,
-    event_type    VARCHAR(50)  NOT NULL,
-    user_id       BIGINT       NOT NULL,
-    user_session  VARCHAR(255) NOT NULL,
-    product_id    INTEGER,
-    brand         VARCHAR(100),
-    price         NUMERIC(10,2),
-    category_code VARCHAR(255),
-    product_name  TEXT,
-    raw_payload   JSONB        NOT NULL,
-    ingested_at   TIMESTAMPTZ  DEFAULT NOW()
+    id               SERIAL PRIMARY KEY,
+    event_time       TIMESTAMPTZ  NOT NULL,
+    event_type       VARCHAR(50)  NOT NULL,
+    user_id          BIGINT       NOT NULL,
+    user_session     VARCHAR(255) NOT NULL,
+    product_id       INTEGER,
+    brand            VARCHAR(100),
+    price            NUMERIC(10,2),
+    category_code    VARCHAR(255),
+    product_category VARCHAR(100),
+    product_name     TEXT,
+    raw_payload      JSONB        NOT NULL,
+    ingested_at      TIMESTAMPTZ  DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS user_features (
@@ -116,6 +152,7 @@ CREATE TABLE IF NOT EXISTS user_features (
     avg_price                 NUMERIC(12,4) NOT NULL DEFAULT 0,
     total_price               NUMERIC(14,2) NOT NULL DEFAULT 0,
 {_category_columns_ddl()}
+{_product_category_columns_ddl()}
     last_updated              TIMESTAMPTZ  DEFAULT NOW()
 );
 """
@@ -149,8 +186,43 @@ def init_schema(conn) -> None:
                 ADD COLUMN IF NOT EXISTS pc1 NUMERIC(10,6),
                 ADD COLUMN IF NOT EXISTS pc2 NUMERIC(10,6)
         """)
+        # Add product_category to raw_events if migrating from an older schema
+        cur.execute("""
+            ALTER TABLE raw_events
+                ADD COLUMN IF NOT EXISTS product_category VARCHAR(100)
+        """)
+        # Add product_category columns to user_features if migrating from an older schema
+        for _pc in KNOWN_PRODUCT_CATEGORIES:
+            cur.execute(f"""
+                ALTER TABLE user_features
+                    ADD COLUMN IF NOT EXISTS pc_interest_{_pc}  NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS pc_view_{_pc}      INTEGER       NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS pc_cart_{_pc}      INTEGER       NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS pc_purchase_{_pc}  INTEGER       NOT NULL DEFAULT 0
+            """)
+        # Seed recommendation_rules with defaults (no-op if rows already exist)
+        cur.execute("""
+            INSERT INTO recommendation_rules (rule_name, value, description) VALUES
+                ('dell_affinity_threshold',   0.3,    'Minimum Dell click share (0–1) to boost brand to Dell'),
+                ('high_price_threshold',      2000.0, 'avg_price above this (€) → sort by price descending'),
+                ('low_price_threshold',       500.0,  'avg_price below this (€) → sort by price ascending'),
+                ('gaming_affinity_threshold', 0.4,    'Minimum gaming click share (0–1) to classify cluster as gaming'),
+                ('business_price_threshold',  1200.0, 'avg_price above this (€) classifies laptop/monitor clusters as business rather than consumer')
+            ON CONFLICT (rule_name) DO NOTHING
+        """)
     conn.commit()
     logger.info("PostgreSQL schema initialised")
+
+
+# ---------------------------------------------------------------------------
+# Recommendation rules
+# ---------------------------------------------------------------------------
+
+def load_recommendation_rules(conn) -> dict:
+    """Return {rule_name: float} for all rows in recommendation_rules."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT rule_name, value FROM recommendation_rules")
+        return {name: float(val) for name, val in cur.fetchall()}
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +237,11 @@ def insert_raw_events(conn, events: list) -> None:
     rows = []
     for event in events:
         product_details = event.get("product_details") or {}
+        # product_category can be top-level or inside product_details.category
+        product_category = (
+            event.get("product_category")
+            or product_details.get("category")
+        )
         rows.append((
             event.get("event_time"),
             event.get("event_type", "unknown"),
@@ -174,6 +251,7 @@ def insert_raw_events(conn, events: list) -> None:
             event.get("brand"),
             event.get("price"),
             event.get("category_code"),
+            product_category,
             product_details.get("name"),
             json.dumps(event),
         ))
@@ -181,8 +259,8 @@ def insert_raw_events(conn, events: list) -> None:
     sql = """
         INSERT INTO raw_events
             (event_time, event_type, user_id, user_session,
-             product_id, brand, price, category_code, product_name, raw_payload)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             product_id, brand, price, category_code, product_category, product_name, raw_payload)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     with conn.cursor() as cur:
         cur.executemany(sql, rows)
@@ -212,6 +290,11 @@ def _empty_agg(user_id) -> dict:
         agg[f"view_{s}"] = 0
         agg[f"cart_{s}"] = 0
         agg[f"purchase_{s}"] = 0
+    for pc in KNOWN_PRODUCT_CATEGORIES:
+        agg[f"pc_interest_{pc}"] = 0.0
+        agg[f"pc_view_{pc}"] = 0
+        agg[f"pc_cart_{pc}"] = 0
+        agg[f"pc_purchase_{pc}"] = 0
     return agg
 
 
@@ -270,6 +353,16 @@ def upsert_user_features(conn, events: list) -> None:
             elif is_purchase:
                 agg[f"purchase_{s}"] += 1
 
+        product_category = event.get("product_category") or ""
+        if product_category in KNOWN_PRODUCT_CATEGORIES:
+            agg[f"pc_interest_{product_category}"] += weight
+            if event_type == "view":
+                agg[f"pc_view_{product_category}"] += 1
+            elif event_type == "cart":
+                agg[f"pc_cart_{product_category}"] += 1
+            elif is_purchase:
+                agg[f"pc_purchase_{product_category}"] += 1
+
     if not sessions:
         return
 
@@ -280,13 +373,19 @@ def upsert_user_features(conn, events: list) -> None:
     cat_purchase_cols = [f"purchase_{_slug(c)}" for c in KNOWN_CATEGORIES]
     cat_cols = cat_interest_cols + cat_view_cols + cat_cart_cols + cat_purchase_cols
 
+    pc_interest_cols = [f"pc_interest_{pc}" for pc in KNOWN_PRODUCT_CATEGORIES]
+    pc_view_cols     = [f"pc_view_{pc}"     for pc in KNOWN_PRODUCT_CATEGORIES]
+    pc_cart_cols     = [f"pc_cart_{pc}"     for pc in KNOWN_PRODUCT_CATEGORIES]
+    pc_purchase_cols = [f"pc_purchase_{pc}" for pc in KNOWN_PRODUCT_CATEGORIES]
+    pc_cols = pc_interest_cols + pc_view_cols + pc_cart_cols + pc_purchase_cols
+
     base_cols = [
         "user_session", "user_id",
         "total_events", "total_view_events", "total_cart_events", "total_purchase_events",
         "dell_click_count", "high_value_click_count", "gaming_click_count",
         "total_price",
     ]
-    all_cols = base_cols + cat_cols
+    all_cols = base_cols + cat_cols + pc_cols
 
     # ON CONFLICT: increment every numerical column
     update_fragments = [
@@ -304,7 +403,7 @@ def upsert_user_features(conn, events: list) -> None:
         " / NULLIF(user_features.total_events + EXCLUDED.total_events, 0)",
         "last_updated = NOW()",
     ]
-    for col in cat_cols:
+    for col in cat_cols + pc_cols:
         update_fragments.append(
             f"{col} = user_features.{col} + EXCLUDED.{col}"
         )
@@ -328,7 +427,7 @@ def upsert_user_features(conn, events: list) -> None:
                agg["total_cart_events"], agg["total_purchase_events"],
                agg["dell_click_count"], agg["high_value_click_count"],
                agg["gaming_click_count"], agg["total_price"]]
-        for col in cat_cols:
+        for col in cat_cols + pc_cols:
             row.append(agg[col])
         row.append(avg_price)  # for INSERT avg_price value
         rows.append(row)

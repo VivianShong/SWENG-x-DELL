@@ -26,6 +26,8 @@ class Event(BaseModel):
     price: Optional[float] = None
     category_code: Optional[str] = None
     product_details: Optional[Dict[str, Any]] = None
+    # Top-level product category (consumer / business / gaming / enterprise)
+    product_category: Optional[str] = None
     # Extra interaction details (e.g. click metadata)
     interaction: Optional[Dict[str, Any]] = None
 
@@ -324,10 +326,13 @@ def get_sessions():
             stats = json.loads(data.get("stats", "{}"))
             user_id = data.get("user_id")
             last_updated = float(data.get("last_updated", 0))
+            cluster_id_raw = data.get("cluster_id")
+            cluster_id = int(cluster_id_raw) if cluster_id_raw is not None else None
 
             sessions.append({
                 "user_session": user_session,
                 "user_id": int(user_id) if user_id else None,
+                "cluster_id": cluster_id,
                 "personas": personas,
                 "total_personas": len(personas),
                 "statistics": {
@@ -428,6 +433,30 @@ def get_clusters():
         raise
     except Exception as e:
         logger.error("Error fetching clusters: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# GET endpoint to return cluster-based filter presets for a user session
+@app.get("/preferences/{user_session}")
+def get_preferences(user_session: str):
+    """Return filter presets (categoryCode, brand, sortOrder) derived from the user's cluster."""
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+
+    try:
+        cluster_id = redis_client.hget(f"user:{user_session}", "cluster_id")
+
+        default_filters = {"productCategory": "all", "categoryCode": "all", "brand": "all", "sortOrder": "default"}
+
+        if cluster_id is None:
+            return {"user_session": user_session, "cluster_id": None, "filters": default_filters, "is_default_cluster": True}
+
+        preset_json = redis_client.get(f"cluster_filters:{cluster_id}")
+        filters = json.loads(preset_json) if preset_json else default_filters
+
+        return {"user_session": user_session, "cluster_id": int(cluster_id), "filters": filters, "is_default_cluster": redis_client.hget(f"user:{user_session}", "cluster_id") is None}
+    except Exception as e:
+        logger.error(f"Error retrieving preferences for {user_session}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

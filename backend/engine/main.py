@@ -13,7 +13,7 @@ import redis
 from kafka import KafkaConsumer
 
 import clustering
-from db import EVENT_WEIGHTS, init_schema, insert_raw_events, upsert_user_features
+from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, load_recommendation_rules, upsert_user_features
 from rules_engine import RulesEngine
 
 DEDUP_TTL_SECONDS = 86400  # 24 hours
@@ -129,6 +129,120 @@ _pg_conn_params = dict(
 )
 
 
+def _compute_cluster_filter_presets(conn) -> dict:
+    """Derive frontend boost presets (productCategory, brand, sortOrder) from cluster characteristics.
+
+    product_category is determined from the dominant value in raw_events for each cluster
+    (as tracked in the event payload), with gaming affinity as an override.
+    Rules are loaded from the recommendation_rules table so they can be
+    updated without redeploying code.
+    """
+    rules = load_recommendation_rules(conn)
+    dell_threshold   = rules.get("dell_affinity_threshold",   0.3)
+    high_price       = rules.get("high_price_threshold",      2000.0)
+    low_price        = rules.get("low_price_threshold",       500.0)
+    gaming_threshold = rules.get("gaming_affinity_threshold", 0.4)
+
+    interest_cols = [f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES]
+    interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in interest_cols)
+
+    # Aggregate price + affinity + interest per cluster
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT
+                uc.cluster_id,
+                AVG(uf.avg_price) AS avg_price,
+                AVG(uf.dell_click_count::float   / NULLIF(uf.total_events::float, 0)) AS dell_affinity,
+                AVG(uf.gaming_click_count::float / NULLIF(uf.total_events::float, 0)) AS gaming_affinity,
+                {interest_sql}
+            FROM user_clusters uc
+            JOIN user_features uf ON uc.user_session = uf.user_session
+            GROUP BY uc.cluster_id
+        """)
+        col_names = [d[0] for d in cur.description]
+        cluster_rows = cur.fetchall()
+
+    cluster_stats = {str(r[0]): dict(zip(col_names, r)) for r in cluster_rows}
+
+    # Dominant product_category per cluster from raw events
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT uc.cluster_id, re.product_category, COUNT(*) AS cnt
+            FROM user_clusters uc
+            JOIN raw_events re ON uc.user_session = re.user_session
+            WHERE re.product_category IS NOT NULL
+            GROUP BY uc.cluster_id, re.product_category
+            ORDER BY uc.cluster_id, cnt DESC
+        """)
+        pc_rows = cur.fetchall()
+
+    # Pick the most frequent product_category per cluster (first row after ORDER BY cnt DESC)
+    dominant_category: dict[str, str] = {}
+    for cluster_id, product_category, _cnt in pc_rows:
+        cid = str(cluster_id)
+        if cid not in dominant_category:
+            dominant_category[cid] = product_category
+
+    presets = {}
+    for cid, cd in cluster_stats.items():
+        avg_price       = float(cd.get("avg_price")        or 0)
+        dell_affinity   = float(cd.get("dell_affinity")    or 0)
+        gaming_affinity = float(cd.get("gaming_affinity")  or 0)
+
+        # Top category_code by average interest score (for categoryCode filter)
+        cat_scores = [
+            (cat, float(cd.get(f"interest_{_slug(cat)}") or 0))
+            for cat in KNOWN_CATEGORIES
+        ]
+        cat_scores.sort(key=lambda x: x[1], reverse=True)
+        top_category = cat_scores[0][0] if cat_scores and cat_scores[0][1] > 0 else ""
+
+        # Gaming affinity overrides the product_category from raw events
+        if gaming_affinity > gaming_threshold:
+            product_category = "gaming"
+        else:
+            product_category = dominant_category.get(cid, "consumer")
+
+        top_brand  = "dell" if dell_affinity > dell_threshold else "all"
+
+        if avg_price > high_price:
+            sort_order = "price-desc"
+        elif 0 < avg_price < low_price:
+            sort_order = "price-asc"
+        else:
+            sort_order = "default"
+
+        presets[cid] = {
+            "productCategory": product_category,
+            "categoryCode":    top_category or "all",
+            "brand":           top_brand,
+            "sortOrder":       sort_order,
+        }
+
+    return presets
+
+
+def _sync_clusters_to_redis(conn) -> None:
+    """Write each user's cluster_id to their Redis hash and store per-cluster filter presets."""
+    try:
+        presets = _compute_cluster_filter_presets(conn)
+        for cluster_id, preset in presets.items():
+            redis_client.set(f"cluster_filters:{cluster_id}", json.dumps(preset))
+        logger.info("Stored filter presets for %d clusters in Redis", len(presets))
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_session, cluster_id FROM user_clusters")
+            assignments = cur.fetchall()
+
+        pipe = redis_client.pipeline()
+        for user_session, cluster_id in assignments:
+            pipe.hset(f"user:{user_session}", "cluster_id", str(cluster_id))
+        pipe.execute()
+        logger.info("Synced cluster_id for %d sessions to Redis", len(assignments))
+    except Exception as exc:
+        logger.error("Failed to sync clusters to Redis: %s", exc)
+
+
 def _clustering_job() -> None:
     """Recalculate baselines (if stale) then run K-means. Reschedules itself daily."""
     global _baselines
@@ -143,6 +257,7 @@ def _clustering_job() -> None:
             elif not _baselines:
                 _baselines = clustering.load_baselines(conn)
             clustering.run_kmeans(conn, _baselines)
+            _sync_clusters_to_redis(conn)
         finally:
             conn.close()
     except Exception as exc:

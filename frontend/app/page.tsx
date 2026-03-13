@@ -10,6 +10,7 @@ export default function Home() {
     const [viewBrand, setViewBrand] = useState('all');
     const [sortOrder, setSortOrder] = useState('default');
     const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
+    const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
 
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
@@ -22,11 +23,21 @@ export default function Home() {
         return matchCategory && matchCategoryCode && matchBrand;
       });
 
-      if (sortOrder === 'price-asc') {
-        filtered = [...filtered].sort((a, b) => a.price - b.price);
-      } else if (sortOrder === 'price-desc') {
-        filtered = [...filtered].sort((a, b) => b.price - a.price);
-      }
+      filtered = [...filtered].sort((a, b) => {
+        // Boost: items matching the cluster's preferred category/brand surface first
+        if (boostPrefs) {
+          const aScore = (a.product_category === boostPrefs.productCategory ? 2 : 0)
+                       + (a.brand === boostPrefs.brand ? 1 : 0);
+          const bScore = (b.product_category === boostPrefs.productCategory ? 2 : 0)
+                       + (b.brand === boostPrefs.brand ? 1 : 0);
+          if (bScore !== aScore) return bScore - aScore;
+        }
+        // Secondary: user-selected sort, then cluster-recommended sort
+        const activeSortOrder = sortOrder !== 'default' ? sortOrder : boostPrefs?.sortOrder ?? 'default';
+        if (activeSortOrder === 'price-asc') return a.price - b.price;
+        if (activeSortOrder === 'price-desc') return b.price - a.price;
+        return 0;
+      });
 
       setDisplayedProducts(filtered);
     };
@@ -44,11 +55,29 @@ export default function Home() {
           setCategories(['all'].concat(data["categories"]));
         })();
 
+        (async function () {
+          try {
+            const userSession = localStorage.getItem("user_session");
+            if (!userSession) return;
+            const res = await fetch(`http://localhost:8010/preferences/${userSession}`);
+            if (!res.ok) return;
+            const { filters } = await res.json();
+            if (!filters) return;
+            setBoostPrefs({
+              productCategory: filters.productCategory ?? "all",
+              brand: filters.brand ?? "all",
+              sortOrder: filters.sortOrder ?? "default",
+            });
+          } catch (_) {
+            // Preferences are best-effort; silently fall back to defaults
+          }
+        })();
+
       }, []);
 
       useEffect(() => {
         updateProducts();
-      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder]);
+      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs]);
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -184,6 +213,27 @@ export default function Home() {
 
                       <div className="price-box" id={`${item["id"]}`}>
                         <p className="price" id={`${item["id"]}`}>€{item["price"]}</p>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                        {item["product_category"] && (
+                          <span style={{
+                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
+                            background: '#f0f7ff', color: '#0076CE', border: '1px solid #c8e0f5',
+                            fontWeight: 500, textTransform: 'capitalize'
+                          }}>
+                            {item["product_category"]}
+                          </span>
+                        )}
+                        {item["brand"] && (
+                          <span style={{
+                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
+                            background: '#f5f5f5', color: '#666', border: '1px solid #e0e0e0',
+                            fontWeight: 500, textTransform: 'capitalize'
+                          }}>
+                            {item["brand"]}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>))
