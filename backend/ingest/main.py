@@ -23,6 +23,7 @@ class Event(BaseModel):
     price: Optional[float] = None
     category_code: Optional[str] = None
     product_details: Optional[Dict[str, Any]] = None
+    product_category: Optional[str] = None
     interaction: Optional[Dict[str, Any]] = None
     recommendation: Optional[str] = "off"
 
@@ -78,9 +79,9 @@ def ingest(event: Event):
         event_dict = event.dict()
         logger.info(f"Forwarding event to Kafka: {event_dict}")
 
+        # * Send event keyed by user_session — guarantees same session always hits same partition
         kafka_send_start = time.time()
-        producer.send("user-events", event_dict)
-        producer.flush()
+        producer.send("user-events", key=event.user_session, value=event_dict)
         kafka_send_duration = (time.time() - kafka_send_start) * 1000
 
         total_duration = (time.time() - ingest_start) * 1000
@@ -263,13 +264,312 @@ def get_sessions():
         logger.error(f"Error retrieving sessions: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+# ---------------------------------------------------------------------------
+# PostgreSQL connection (read-only, for cluster/dashboard endpoints)
+# ---------------------------------------------------------------------------
+
+_pg_host = os.getenv("POSTGRES_HOST", "postgres")
+_pg_user = os.getenv("POSTGRES_USER", "postgres")
+_pg_password = os.getenv("POSTGRES_PASSWORD") or None
+_pg_db = os.getenv("POSTGRES_DB", "postgres")
+
+def _connect_pg():
+    conn = psycopg2.connect(host=_pg_host, dbname=_pg_db, user=_pg_user, password=_pg_password)
+    conn.autocommit = True
+    return conn
+
+pg_client = None
+try:
+    pg_client = _connect_pg()
+    logger.info("Connected to PostgreSQL at %s", _pg_host)
+except Exception as e:
+    logger.error("Failed to connect to PostgreSQL: %s", e)
+
+
+def _get_pg():
+    """Return a healthy pg connection, reconnecting if needed."""
+    global pg_client
+    try:
+        if pg_client is None or pg_client.closed:
+            pg_client = _connect_pg()
+        with pg_client.cursor() as _cur:
+            _cur.execute("SELECT 1")
+    except Exception:
+        try:
+            pg_client = _connect_pg()
+        except Exception as e:
+            logger.error("Failed to reconnect to PostgreSQL: %s", e)
+            pg_client = None
+    return pg_client
+
+
+# ---------------------------------------------------------------------------
+# Cluster summary helpers
+# ---------------------------------------------------------------------------
+
+_KNOWN_CATEGORIES = [
+    "electronics.accessories", "electronics.desktop", "electronics.laptop",
+    "electronics.monitor", "electronics.server", "electronics.workstation",
+]
+_KNOWN_PRODUCT_CATEGORIES = ["consumer", "business", "gaming", "enterprise"]
+
+def _cat_slug(cat: str) -> str:
+    return cat.replace(".", "_").replace("-", "_")
+
+_INTEREST_COLS = [f"interest_{_cat_slug(c)}" for c in _KNOWN_CATEGORIES]
+_PC_INTEREST_COLS = [f"pc_interest_{pc}" for pc in _KNOWN_PRODUCT_CATEGORIES]
+
+
+def _compute_cluster_summaries(cur) -> dict:
+    cur.execute("SELECT feature_name, p99_value FROM feature_baselines")
+    baselines = {r[0]: float(r[1]) for r in cur.fetchall()}
+
+    interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in _INTEREST_COLS)
+    pc_interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in _PC_INTEREST_COLS)
+
+    cur.execute(f"""
+        SELECT uc.cluster_id, AVG(uf.avg_price) AS avg_price,
+               {interest_sql}, {pc_interest_sql}
+        FROM user_clusters uc
+        JOIN user_features uf ON uc.user_session = uf.user_session
+        GROUP BY uc.cluster_id ORDER BY uc.cluster_id
+    """)
+    col_names = [d[0] for d in cur.description]
+    rows = cur.fetchall()
+
+    cur.execute("""
+        SELECT uc.cluster_id, re.brand, COUNT(*) AS cnt
+        FROM user_clusters uc
+        JOIN raw_events re ON uc.user_session = re.user_session
+        WHERE re.brand IS NOT NULL AND re.brand != ''
+        GROUP BY uc.cluster_id, re.brand ORDER BY uc.cluster_id, cnt DESC
+    """)
+    brand_totals: Dict[str, int] = {}
+    brand_counts: Dict[str, Dict[str, int]] = {}
+    for b_cid, brand, cnt in cur.fetchall():
+        key = str(b_cid)
+        brand_totals[key] = brand_totals.get(key, 0) + cnt
+        brand_counts.setdefault(key, {})[brand] = cnt
+
+    summaries: Dict[str, Any] = {}
+    for row in rows:
+        cd = dict(zip(col_names, row))
+        cid = str(cd["cluster_id"])
+
+        cat_scores = []
+        for col, cat in zip(_INTEREST_COLS, _KNOWN_CATEGORIES):
+            raw = float(cd.get(col) or 0)
+            baseline = max(float(baselines.get(col) or 1), 1e-9)
+            score = round(min(raw / baseline, 1.0), 2)
+            if score > 0:
+                cat_scores.append([cat, score])
+        cat_scores.sort(key=lambda x: x[1], reverse=True)
+
+        total_pc = sum(float(cd.get(col) or 0) for col in _PC_INTEREST_COLS)
+        pc_scores = []
+        if total_pc > 0:
+            for col, pc in zip(_PC_INTEREST_COLS, _KNOWN_PRODUCT_CATEGORIES):
+                raw = float(cd.get(col) or 0)
+                if raw > 0:
+                    pc_scores.append([pc, round(raw / total_pc, 2)])
+        pc_scores.sort(key=lambda x: x[1], reverse=True)
+
+        total_brand = brand_totals.get(cid, 0)
+        top_brands: list = []
+        if total_brand > 0:
+            top_brands = sorted(
+                [[b, round(cnt / total_brand, 2)] for b, cnt in brand_counts.get(cid, {}).items()],
+                key=lambda x: x[1], reverse=True,
+            )[:4]
+
+        avg_price = float(cd.get("avg_price") or 0)
+        baseline_price = max(float(baselines.get("avg_price") or 1500), 1e-9)
+        price_score = round(min(avg_price / baseline_price, 1.0), 2)
+        if avg_price < 500:
+            tier = "budget"
+        elif avg_price < 1500:
+            tier = "mid-range"
+        elif avg_price < 3000:
+            tier = "premium"
+        else:
+            tier = "enterprise"
+        top_price_tiers = [[tier, price_score]] if avg_price > 0 else []
+
+        summaries[cid] = {
+            "top_categories": cat_scores[:3],
+            "product_categories": pc_scores,
+            "top_brands": top_brands,
+            "top_price_tiers": top_price_tiers,
+            "avg_price": round(avg_price, 2),
+        }
+    return summaries
+
+
+# ---------------------------------------------------------------------------
+# Cluster / recommendation / product-stats endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/clusters")
+def get_clusters():
+    conn = _get_pg()
+    if not conn:
+        raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_session, cluster_id, pc1, pc2 FROM user_clusters ORDER BY cluster_id, user_session")
+            rows = cur.fetchall()
+
+        if not rows:
+            return {"points": [], "total_users": 0, "n_clusters": 0, "cluster_sizes": {}, "cluster_summaries": {}, "cluster_names": {}, "cluster_filters": {}}
+
+        points = [{"user_session": r[0], "cluster_id": r[1], "pc1": float(r[2] or 0), "pc2": float(r[3] or 0)} for r in rows]
+        cluster_sizes: Dict[str, int] = {}
+        for p in points:
+            key = str(p["cluster_id"])
+            cluster_sizes[key] = cluster_sizes.get(key, 0) + 1
+
+        try:
+            with conn.cursor() as summary_cur:
+                summaries = _compute_cluster_summaries(summary_cur)
+        except Exception as summary_err:
+            logger.warning("Could not compute cluster summaries: %s", summary_err)
+            summaries = {}
+
+        cluster_names: Dict[str, str] = {}
+        cluster_filters_map: Dict[str, Any] = {}
+        if redis_client:
+            for cid in cluster_sizes:
+                name = redis_client.get(f"cluster:{cid}:name")
+                if name:
+                    cluster_names[cid] = name
+                preset_json = redis_client.get(f"cluster_filters:{cid}")
+                if preset_json:
+                    cluster_filters_map[cid] = json.loads(preset_json)
+
+        return {
+            "points": points,
+            "total_users": len(points),
+            "n_clusters": len(cluster_sizes),
+            "cluster_sizes": cluster_sizes,
+            "cluster_summaries": summaries,
+            "cluster_names": cluster_names,
+            "cluster_filters": cluster_filters_map,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error fetching clusters: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/preferences/{user_session}")
+def get_preferences(user_session: str):
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+    try:
+        cluster_id = redis_client.hget(f"user:{user_session}", "cluster_id")
+        default_filters = {"productCategory": "all", "categoryCode": "all", "brand": "all", "sortOrder": "default"}
+        if cluster_id is None:
+            return {"user_session": user_session, "cluster_id": None, "filters": default_filters, "is_default_cluster": True}
+        preset_json = redis_client.get(f"cluster_filters:{cluster_id}")
+        filters = json.loads(preset_json) if preset_json else default_filters
+        return {"user_session": user_session, "cluster_id": int(cluster_id), "filters": filters, "is_default_cluster": False}
+    except Exception as e:
+        logger.error("Error retrieving preferences for %s: %s", user_session, e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/clusters/{cluster_id}/config")
+def save_cluster_config(cluster_id: int, body: Dict[str, Any]):
+    if not redis_client:
+        raise HTTPException(status_code=503, detail="Redis connection not available")
+    try:
+        name = body.get("name")
+        filters = body.get("filters")
+        if name is not None:
+            redis_client.set(f"cluster:{cluster_id}:name", str(name))
+        if filters is not None:
+            redis_client.set(f"cluster_filters:{cluster_id}", json.dumps(filters))
+        return {"cluster_id": cluster_id, "status": "saved"}
+    except Exception as e:
+        logger.error("Error saving cluster config for %d: %s", cluster_id, e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/product-stats")
+def get_product_stats():
+    conn = _get_pg()
+    if not conn:
+        raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT product_id,
+                       COUNT(*) FILTER (WHERE event_type IN ('buy', 'purchase')) AS purchases,
+                       COUNT(*) FILTER (WHERE event_type = 'cart')              AS carts,
+                       COUNT(*)                                                  AS total_events
+                FROM raw_events WHERE product_id IS NOT NULL
+                GROUP BY product_id ORDER BY purchases DESC, carts DESC
+            """)
+            rows = cur.fetchall()
+        return {"stats": [{"product_id": r[0], "purchases": r[1], "carts": r[2], "total_events": r[3]} for r in rows]}
+    except Exception as e:
+        logger.error("Error fetching product stats: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/recommendation-rules")
+def get_recommendation_rules():
+    conn = _get_pg()
+    if not conn:
+        raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT rule_name, value, description FROM recommendation_rules ORDER BY rule_name")
+            rows = cur.fetchall()
+        return {"rules": [{"rule_name": r[0], "value": float(r[1]), "description": r[2]} for r in rows]}
+    except Exception as e:
+        logger.error("Error fetching recommendation rules: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/recommendation-rules/{rule_name}")
+def update_recommendation_rule(rule_name: str, body: Dict[str, Any]):
+    conn = _get_pg()
+    if not conn:
+        raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
+    value = body.get("value")
+    if value is None:
+        raise HTTPException(status_code=400, detail="'value' field is required")
+    try:
+        float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="'value' must be a number")
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE recommendation_rules SET value = %s, updated_at = NOW() WHERE rule_name = %s RETURNING rule_name",
+                (float(value), rule_name),
+            )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail=f"Rule '{rule_name}' not found")
+        return {"rule_name": rule_name, "value": float(value), "status": "updated"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error updating recommendation rule %s: %s", rule_name, e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/health")
 def health_check():
     redis_status = "connected" if redis_client else "disconnected"
+    pg_status = "connected" if pg_client and not pg_client.closed else "disconnected"
 
     return {
         "status": "healthy",
         "service": "ingestion",
         "redis": redis_status,
+        "postgres": pg_status,
         "kafka": "connected"
     }

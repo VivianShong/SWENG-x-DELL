@@ -8,7 +8,8 @@ import os
 import threading
 import time
 from datetime import datetime
-from kafka import KafkaConsumer
+
+import psycopg2
 import redis
 from kafka import KafkaConsumer
 
@@ -21,6 +22,10 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+DEDUP_TTL_SECONDS = 86400  # 24 hours
+BATCH_SIZE = 50
+BATCH_TIMEOUT_SECS = 5
 
 rules_engine = RulesEngine()
 
@@ -316,35 +321,23 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         existing_raw = redis_client.hget(redis_key, "stats")
         stats = json.loads(existing_raw) if existing_raw else _build_empty_stats(event.get("user_id"))
 
-        # Ensure category_interest exists for older Redis entries
-        if "category_interest" not in stats:
-            stats["category_interest"] = {}
-
-        event_type = event.get("event_type", "view")
-        weight = EVENT_WEIGHTS.get(event_type, 1)
-
         AVG_ENERGY_PER_CLICK_JOULES = 0.05
         CO2_GRAMS_PER_CLICK = 0.0025
 
-        existing_stats = redis_client.hget(redis_key, "stats")
-        if existing_stats:
-            stats = json.loads(existing_stats)
-        else:
-            stats = {
-                "total_events": 0,
-                "brand_distribution": {},
-                "category_distribution": {},
-                "total_product_value_viewed": 0,
-                "high_value_products_viewed": 0,
-                "user_id": event.get("user_id"),
-                "energy_joules_total": 0,
-                "co2_grams_total": 0,
-                "recommendation_on_clicks": 0,
-                "recommendation_off_clicks": 0,
-                "estimated_energy_per_click_joules": AVG_ENERGY_PER_CLICK_JOULES,
-                "estimated_co2_per_click_grams": CO2_GRAMS_PER_CLICK,
-                "sustainability_history": []
-            }
+        # Ensure fields added by energy tracking exist for older Redis entries
+        if "category_interest" not in stats:
+            stats["category_interest"] = {}
+        if "energy_joules_total" not in stats:
+            stats["energy_joules_total"] = 0
+            stats["co2_grams_total"] = 0
+            stats["recommendation_on_clicks"] = 0
+            stats["recommendation_off_clicks"] = 0
+            stats["estimated_energy_per_click_joules"] = AVG_ENERGY_PER_CLICK_JOULES
+            stats["estimated_co2_per_click_grams"] = CO2_GRAMS_PER_CLICK
+            stats["sustainability_history"] = []
+
+        event_type = event.get("event_type", "view")
+        weight = EVENT_WEIGHTS.get(event_type, 1)
 
         stats["total_events"] += 1
         stats["event_count"] = stats["total_events"]
@@ -419,7 +412,7 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
     except Exception as e:
         logger.error(f"Failed to update stats in Redis: {e}")
 
-def process_event(event: dict) -> None:
+def process_event_in_redis(event: dict) -> None:
     try:
         event_time_str = event.get("event_time")
         if event_time_str:
@@ -436,8 +429,13 @@ def process_event(event: dict) -> None:
             return
 
         rules_engine.add_event(event)
-        personas = rules_engine.identify_personas(user_session)
-        update_user_stats_in_redis(user_session, event, personas)
+        update_user_stats_in_redis(user_session, event, set())
+
+        updated_raw = redis_client.hget(f"user:{user_session}", "stats")
+        user_stats = json.loads(updated_raw) if updated_raw else {}
+        personas = rules_engine.identify_personas(user_stats)
+
+        redis_client.hset(f"user:{user_session}", "personas", json.dumps(list(personas)))
 
         if personas:
             logger.info("Session %s: personas %s", user_session, personas)
@@ -583,10 +581,14 @@ def main():
             # poll() blocks for up to BATCH_TIMEOUT_SECS * 1000 ms
             records = consumer.poll(timeout_ms=BATCH_TIMEOUT_SECS * 1000, max_records=BATCH_SIZE)
 
-            if event_count % 10 == 0:
-                elapsed = time.time() - start_time
-                throughput = event_count / elapsed
-                logger.info(f"Throughput: {throughput:.2f} events/sec ({event_count} events processed)")
+            for messages in records.values():
+                for message in messages:
+                    event = message.value
+                    fingerprint = event_fingerprint(event)
+                    if is_duplicate(fingerprint):
+                        logger.info("Skipping duplicate event %s", fingerprint)
+                        continue
+                    batch.append(event)
 
             now = time.time()
             batch_ready = len(batch) >= BATCH_SIZE
