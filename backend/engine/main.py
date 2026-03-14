@@ -4,28 +4,25 @@ import json
 import logging
 import os
 import time
+from datetime import datetime
 from kafka import KafkaConsumer
 import redis
 from rules_engine import RulesEngine
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
 
-# Initialize Rules Engine
 rules_engine = RulesEngine()
 
-# Connect to Redis
 redis_host = os.getenv("REDIS_HOST", "localhost")
 redis_password = os.getenv("REDIS_PASSWORD") or None
 redis_port = int(os.getenv("REDIS_PORT", "6379"))
 
 logger.info(f"Connecting to Redis at {redis_host}:{redis_port}")
 
-# Retry logic for Redis connection
 redis_client = None
 for attempt in range(1, 6):
     try:
@@ -45,11 +42,9 @@ for attempt in range(1, 6):
         else:
             raise Exception("Failed to connect to Redis after 5 attempts")
 
-# Connect to Kafka
 kafka_server = os.getenv("KAFKA_BOOTSTRAP_SERVER", "kafka:9092")
 logger.info(f"Connecting to Kafka at {kafka_server}")
 
-# Create Kafka consumer with retry logic
 consumer = None
 for attempt in range(1, 6):
     try:
@@ -70,12 +65,20 @@ for attempt in range(1, 6):
         else:
             raise Exception("Failed to connect to Kafka after 5 attempts")
 
+def minute_bucket(timestamp_str: str) -> str:
+    try:
+        dt = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+    except Exception:
+        dt = datetime.utcnow()
+    return dt.strftime("%H:%M")
+
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
-    """Incrementally update user stats in Redis."""
     try:
         redis_key = f"user:{user_session}"
 
-        # Get existing stats or initialize
+        AVG_ENERGY_PER_CLICK_JOULES = 0.05
+        CO2_GRAMS_PER_CLICK = 0.0025
+
         existing_stats = redis_client.hget(redis_key, "stats")
         if existing_stats:
             stats = json.loads(existing_stats)
@@ -86,33 +89,64 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
                 "category_distribution": {},
                 "total_product_value_viewed": 0,
                 "high_value_products_viewed": 0,
-                "user_id": event.get("user_id")
+                "user_id": event.get("user_id"),
+                "energy_joules_total": 0,
+                "co2_grams_total": 0,
+                "recommendation_on_clicks": 0,
+                "recommendation_off_clicks": 0,
+                "estimated_energy_per_click_joules": AVG_ENERGY_PER_CLICK_JOULES,
+                "estimated_co2_per_click_grams": CO2_GRAMS_PER_CLICK,
+                "sustainability_history": []
             }
 
-        # Increment stats with new event
         stats["total_events"] += 1
 
-        # Update brand distribution
         brand = event.get("brand", "unknown")
         stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
 
-        # Update category distribution
         category = event.get("category_code", "unknown")
         stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
 
-        # Update value stats
-        price = event.get("price", 0)
+        price = event.get("price", 0) or 0
         stats["total_product_value_viewed"] += price
         if price > 2000:
             stats["high_value_products_viewed"] += 1
 
-        # Calculate average (derived field)
+        recommendation = (event.get("recommendation") or "off").lower()
+        if recommendation == "on":
+            stats["recommendation_on_clicks"] += 1
+        else:
+            stats["recommendation_off_clicks"] += 1
+
+        stats["energy_joules_total"] += AVG_ENERGY_PER_CLICK_JOULES
+        stats["co2_grams_total"] += CO2_GRAMS_PER_CLICK
+
         stats["average_product_price"] = (
             stats["total_product_value_viewed"] / stats["total_events"]
             if stats["total_events"] > 0 else 0
         )
 
-        # Store updated stats and personas in Redis
+        bucket = minute_bucket(event.get("event_time", ""))
+        history = stats.get("sustainability_history", [])
+
+        if history and history[-1]["time"] == bucket:
+            history[-1]["energy"] = round(stats["energy_joules_total"], 4)
+            history[-1]["co2"] = round(stats["co2_grams_total"], 4)
+            history[-1]["total_events"] = stats["total_events"]
+            history[-1]["recommendation_on_clicks"] = stats["recommendation_on_clicks"]
+            history[-1]["recommendation_off_clicks"] = stats["recommendation_off_clicks"]
+        else:
+            history.append({
+                "time": bucket,
+                "energy": round(stats["energy_joules_total"], 4),
+                "co2": round(stats["co2_grams_total"], 4),
+                "total_events": stats["total_events"],
+                "recommendation_on_clicks": stats["recommendation_on_clicks"],
+                "recommendation_off_clicks": stats["recommendation_off_clicks"]
+            })
+
+        stats["sustainability_history"] = history[-40:]
+
         redis_client.hset(redis_key, mapping={
             "personas": json.dumps(list(personas)),
             "stats": json.dumps(stats),
@@ -120,37 +154,34 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             "last_updated": time.time()
         })
 
-        logger.info(f"Updated stats for session {user_session}: {stats['total_events']} events, personas: {personas}")
+        logger.info(
+            f"Updated stats for session {user_session}: "
+            f"{stats['total_events']} events, "
+            f"{stats['energy_joules_total']:.4f} J, "
+            f"{stats['co2_grams_total']:.4f} g CO2, personas: {personas}"
+        )
     except Exception as e:
         logger.error(f"Failed to update stats in Redis: {e}")
 
 def process_event(event: dict) -> None:
-    """Process a single event through the rules engine."""
     try:
-        # Calculate end-to-end latency if event_time is present
         event_time_str = event.get("event_time")
         if event_time_str:
-            from datetime import datetime
             try:
                 event_time = datetime.fromisoformat(event_time_str.replace('Z', '+00:00'))
                 process_time = datetime.now(event_time.tzinfo)
                 latency_ms = (process_time - event_time).total_seconds() * 1000
                 logger.info(f"Event latency: {latency_ms:.2f}ms (event created → engine processing)")
             except Exception:
-                pass  # If timestamp parsing fails, continue without latency
+                pass
 
         user_session = event.get("user_session")
         if not user_session:
             logger.warning("Event missing user_session, skipping")
             return
 
-        # Add event to rules engine
         rules_engine.add_event(event)
-
-        # Identify personas based on all events for this session
         personas = rules_engine.identify_personas(user_session)
-
-        # Update stats in Redis (incremental update)
         update_user_stats_in_redis(user_session, event, personas)
 
         if personas:
@@ -162,7 +193,6 @@ def process_event(event: dict) -> None:
         logger.error(f"Error processing event: {e}")
 
 def main():
-    """Main consumer loop."""
     logger.info("Rules engine started - listening for events...")
 
     event_count = 0
@@ -173,7 +203,6 @@ def main():
             event = message.value
             event_count += 1
 
-            # Log every 10 events for throughput monitoring
             if event_count % 10 == 0:
                 elapsed = time.time() - start_time
                 throughput = event_count / elapsed

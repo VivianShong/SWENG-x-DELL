@@ -9,29 +9,24 @@ import logging
 import redis
 import dotenv
 
-# Show logs in the Docker console so we can see events coming through
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Schema for incoming tracker events (validated automatically by FastAPI)
 class Event(BaseModel):
     event_type: str
     user_id: int
     user_session: str
     event_time: str
-    # Product-related fields (optional - not all events are product-related)
     product_id: Optional[int] = None
     brand: Optional[str] = None
     price: Optional[float] = None
     category_code: Optional[str] = None
     product_details: Optional[Dict[str, Any]] = None
-    # Extra interaction details (e.g. click metadata)
     interaction: Optional[Dict[str, Any]] = None
-
+    recommendation: Optional[str] = "off"
 
 app = FastAPI()
 
-# Allow frontend (different port) to call this backend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -40,16 +35,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load environment variables from .env file
 dotenv.load_dotenv()
 
-# Connect to Kafka and automatically serialize dicts to JSON
 producer = KafkaProducer(
     bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVER"),
     value_serializer=lambda v: json.dumps(v).encode("utf-8")
 )
 
-# Connect to Redis for reading personas
 redis_host = os.getenv("REDIS_HOST", "redis")
 redis_password = os.getenv("REDIS_PASSWORD") or None
 redis_port = int(os.getenv("REDIS_PORT", "6379"))
@@ -67,23 +59,17 @@ except Exception as e:
     logger.error(f"Failed to connect to Redis: {e}")
     redis_client = None
 
-# Receives events from the frontend and forwards them to Kafka
 @app.post("/events")
 def ingest(event: Event):
     import time
     ingest_start = time.time()
 
     try:
-        # Convert validated Event model into a plain dictionary
         event_dict = event.dict()
-
         logger.info(f"Forwarding event to Kafka: {event_dict}")
 
-        # Send event to the Kafka topic
         kafka_send_start = time.time()
         producer.send("user-events", event_dict)
-
-        # Force send immediately (no buffering)
         producer.flush()
         kafka_send_duration = (time.time() - kafka_send_start) * 1000
 
@@ -96,18 +82,14 @@ def ingest(event: Event):
         logging.error(f"Error forwarding event to Kafka: {e}")
         return {"error": str(e)}
 
-
-# GET endpoint to retrieve personas for a user session
 @app.get("/personas/{user_session}")
 def get_personas(user_session: str):
-    """Get identified personas for a user session."""
     import time
 
     if not redis_client:
         raise HTTPException(status_code=503, detail="Redis connection not available")
 
     try:
-        # Measure Redis read latency
         redis_start = time.time()
         personas_json = redis_client.hget(f"user:{user_session}", "personas")
         redis_latency_ms = (time.time() - redis_start) * 1000
@@ -134,11 +116,8 @@ def get_personas(user_session: str):
         logger.error(f"Error retrieving personas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# GET endpoint to retrieve full user summary with statistics
 @app.get("/summary/{user_session}")
 def get_summary(user_session: str):
-    """Get full user summary including personas and statistics from Redis."""
     import time
 
     if not redis_client:
@@ -146,14 +125,10 @@ def get_summary(user_session: str):
 
     try:
         redis_key = f"user:{user_session}"
-
-        # Measure Redis read latency
         redis_start = time.time()
-
-        # Get all data for the session (personas, stats, user_id, last_updated)
         data = redis_client.hgetall(redis_key)
-
         redis_latency_ms = (time.time() - redis_start) * 1000
+
         logger.info(f"Redis read latency (summary): {redis_latency_ms:.2f}ms (session: {user_session})")
 
         if not data or "personas" not in data:
@@ -162,7 +137,6 @@ def get_summary(user_session: str):
                 detail=f"Session '{user_session}' not found or no data available"
             )
 
-        # Parse stored data
         personas = json.loads(data.get("personas", "[]"))
         stats = json.loads(data.get("stats", "{}"))
         user_id = data.get("user_id")
@@ -179,7 +153,14 @@ def get_summary(user_session: str):
                 "category_distribution": stats.get("category_distribution", {}),
                 "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
                 "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
-                "average_product_price": stats.get("average_product_price", 0)
+                "average_product_price": stats.get("average_product_price", 0),
+                "energy_joules_total": stats.get("energy_joules_total", 0),
+                "co2_grams_total": stats.get("co2_grams_total", 0),
+                "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
+                "estimated_energy_per_click_joules": stats.get("estimated_energy_per_click_joules", 0.05),
+                "estimated_co2_per_click_grams": stats.get("estimated_co2_per_click_grams", 0.0025),
+                "sustainability_history": stats.get("sustainability_history", [])
             },
             "last_updated": last_updated,
             "cache_latency_ms": round(redis_latency_ms, 2)
@@ -190,11 +171,8 @@ def get_summary(user_session: str):
         logger.error(f"Error retrieving summary: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# GET endpoint to list all user sessions
 @app.get("/sessions")
 def get_sessions():
-    """Get all active user sessions with their summaries."""
     import time
 
     if not redis_client:
@@ -202,8 +180,6 @@ def get_sessions():
 
     try:
         redis_start = time.time()
-
-        # Scan for all user session keys
         session_keys = redis_client.keys("user:*")
 
         sessions = []
@@ -230,12 +206,18 @@ def get_sessions():
                     "category_distribution": stats.get("category_distribution", {}),
                     "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
                     "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
-                    "average_product_price": stats.get("average_product_price", 0)
+                    "average_product_price": stats.get("average_product_price", 0),
+                    "energy_joules_total": stats.get("energy_joules_total", 0),
+                    "co2_grams_total": stats.get("co2_grams_total", 0),
+                    "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                    "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
+                    "estimated_energy_per_click_joules": stats.get("estimated_energy_per_click_joules", 0.05),
+                    "estimated_co2_per_click_grams": stats.get("estimated_co2_per_click_grams", 0.0025),
+                    "sustainability_history": stats.get("sustainability_history", [])
                 },
                 "last_updated": last_updated
             })
 
-        # Group sessions by user_id
         grouped: Dict[str, Any] = {}
         for session in sessions:
             uid = str(session["user_id"]) if session["user_id"] is not None else "unknown"
@@ -248,12 +230,10 @@ def get_sessions():
             grouped[uid]["sessions"].append(session)
             grouped[uid]["total_sessions"] += 1
 
-        # Sort each user's sessions by most recently updated
         for uid in grouped:
             grouped[uid]["sessions"].sort(key=lambda s: s["last_updated"], reverse=True)
 
         users = list(grouped.values())
-        # Sort users by most recently active session
         users.sort(key=lambda u: u["sessions"][0]["last_updated"], reverse=True)
 
         redis_latency_ms = (time.time() - redis_start) * 1000
@@ -270,11 +250,8 @@ def get_sessions():
         logger.error(f"Error retrieving sessions: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# Health check endpoint
 @app.get("/health")
 def health_check():
-    """Health check endpoint."""
     redis_status = "connected" if redis_client else "disconnected"
 
     return {
