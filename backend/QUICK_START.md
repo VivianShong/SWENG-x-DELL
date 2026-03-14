@@ -114,7 +114,10 @@ docker-compose up ingest
 cd backend
 docker-compose up engine
 
-# Terminal 5 - Frontend
+# Terminal 5 - Mock data generator
+docker-compose up mock-data
+
+# Terminal 6 - Frontend
 cd frontend
 npm run dev
 ```

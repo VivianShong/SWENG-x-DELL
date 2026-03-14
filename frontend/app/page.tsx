@@ -212,6 +212,27 @@ export default function Home() {
                           <p className="price">{item.price}</p>
                         </div>
                       </div>
+
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                        {item["product_category"] && (
+                          <span style={{
+                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
+                            background: '#f0f7ff', color: '#0076CE', border: '1px solid #c8e0f5',
+                            fontWeight: 500, textTransform: 'capitalize'
+                          }}>
+                            {item["product_category"]}
+                          </span>
+                        )}
+                        {item["brand"] && (
+                          <span style={{
+                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
+                            background: '#f5f5f5', color: '#666', border: '1px solid #e0e0e0',
+                            fontWeight: 500, textTransform: 'capitalize'
+                          }}>
+                            {item["brand"]}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

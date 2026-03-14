@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import logging
 import redis
+import psycopg2
 import dotenv
 
 logging.basicConfig(level=logging.INFO)
@@ -39,7 +40,16 @@ dotenv.load_dotenv()
 
 producer = KafkaProducer(
     bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVER"),
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
+    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+    # * Route messages by user_session so all events for a session land on the same partition
+    key_serializer=lambda k: k.encode("utf-8") if k else None,
+    # * Performance tuning: batch up to 5ms or 32KB before sending
+    linger_ms=5,
+    batch_size=32768,
+    # * Compress batches to reduce network overhead
+    compression_type="gzip",
+    # * Only wait for the leader to acknowledge — no need for full ISR in single-node dev
+    acks=1,
 )
 
 redis_host = os.getenv("REDIS_HOST", "redis")
@@ -194,10 +204,13 @@ def get_sessions():
             stats = json.loads(data.get("stats", "{}"))
             user_id = data.get("user_id")
             last_updated = float(data.get("last_updated", 0))
+            cluster_id_raw = data.get("cluster_id")
+            cluster_id = int(cluster_id_raw) if cluster_id_raw is not None else None
 
             sessions.append({
                 "user_session": user_session,
                 "user_id": int(user_id) if user_id else None,
+                "cluster_id": cluster_id,
                 "personas": personas,
                 "total_personas": len(personas),
                 "statistics": {

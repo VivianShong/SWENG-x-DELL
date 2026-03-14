@@ -6,26 +6,33 @@ _PREREQUISITES_
 
 First, cd to \sweng26_group29_dellusercontextengine
 
-**1. Start Kafka (backend)**
+**Mock data & clustering bootstrap**
 
-Run in a terminnal:
-```
-cd backend
-docker compose up Kafka
-```
+The backend automatically starts a mock data generator alongside all other services.
 
-**2. Start the ingestion service**
+- By default it runs 5 simulated users at 1 event/sec (good for ongoing simulation).
+- To pre-seed enough data for clustering on first run, set `MOCK_SEED_EVENTS`:
 
-Run in a new terminal:
 ```
-cd backend
-docker compose up ingest
+MOCK_SEED_EVENTS=500 MOCK_USERS=50 docker compose up --build
 ```
 
-If you've made code changes, then run:
-`docker compose up --build ingest` 
+This sends 500 events at full speed across 50 users before switching to the normal rate, giving the clustering engine enough rows to calculate baselines (~60 seconds after startup).
 
-**3. Start the frontend**
+Optional tuning via environment variables:
+| Variable | Default | Description |
+|---|---|---|
+| `MOCK_SEED_EVENTS` | `0` | Events to send at startup for clustering bootstrap |
+| `MOCK_USERS` | `5` | Number of concurrent simulated users |
+| `MOCK_RATE` | `1.0` | Seconds between events in normal mode |
+
+**1. Start backend**
+Run in a terminal:
+```
+docker compose up --build
+```
+
+**2. Start the frontend**
 
 Run in a new terminal:
 ```
@@ -35,7 +42,7 @@ npm run dev
 ```
 Open the URL shown in the terminal (usually http://localhost:3000).
 
-4. Verify the events are flowing
+**3. Verify the events are flowing**
 click a round the website.
 in the ingesteion terminal, you should see:
 ```

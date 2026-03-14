@@ -49,12 +49,12 @@ PRODUCTS = [
     {"id": 10, "name": "PowerEdge T350 Server",            "description": "Entry-level tower server designed for small businesses, offering reliability and scalability for file sharing, backups, and applications.",                 "price": 1899.99,  "category_code": "electronics.server",       "brand": "dell",       "product_category": "enterprise"},
 ]
 
-# Persona archetypes bias certain product categories to produce realistic personas
+# Persona archetypes bias both category_code and product_category to produce distinct clusters
 ARCHETYPES = {
-    "gamer":          {"brands": ["alienware"], "categories": ["electronics.desktop", "electronics.monitor"], "weight": 0.25},
-    "business":       {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.accessories", "electronics.monitor"], "weight": 0.30},
-    "enterprise":     {"brands": ["dell"],      "categories": ["electronics.workstation", "electronics.server"], "weight": 0.20},
-    "casual_browser": {"brands": ["dell", "alienware"], "categories": None, "weight": 0.25},
+    "gamer":      {"brands": ["alienware"], "categories": ["electronics.desktop", "electronics.monitor"], "product_categories": ["gaming"],      "weight": 0.25},
+    "business":   {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.accessories", "electronics.monitor"], "product_categories": ["business"],    "weight": 0.30},
+    "enterprise": {"brands": ["dell"],      "categories": ["electronics.workstation", "electronics.server"], "product_categories": ["enterprise"],  "weight": 0.20},
+    "consumer":   {"brands": ["dell"],      "categories": ["electronics.laptop"],  "product_categories": ["consumer"],   "weight": 0.25},
 }
 
 # Event type probabilities — view is most common
@@ -81,10 +81,18 @@ def now_iso() -> str:
 
 
 def pick_product(archetype: str) -> dict:
-    """Pick a product biased toward the user's archetype, with some randomness."""
+    """Pick a product biased toward the user's archetype, with some randomness.
+
+    75% of the time: filter by both category_code and product_category for a clean signal.
+    25% of the time: pick randomly (simulates noise / cross-browsing).
+    """
     spec = ARCHETYPES[archetype]
-    if spec["categories"] and random.random() < 0.75:
-        candidates = [p for p in PRODUCTS if p["category_code"] in spec["categories"]]
+    if random.random() < 0.75:
+        candidates = [
+            p for p in PRODUCTS
+            if (not spec["categories"] or p["category_code"] in spec["categories"])
+            and p["product_category"] in spec["product_categories"]
+        ]
         if candidates:
             return random.choice(candidates)
     return random.choice(PRODUCTS)
@@ -108,6 +116,7 @@ def build_event(user_id: int, session_id: str, archetype: str) -> dict:
         "event_type": event_type,
         "product_id": product["id"],
         "category_code": product["category_code"],
+        "product_category": product["product_category"],
         "brand": product["brand"],
         "price": jitter_price(product["price"]),
         "user_id": user_id,
@@ -152,22 +161,9 @@ def create_users(num_users: int) -> List[dict]:
     return users
 
 
-def run(num_users: int, rate_seconds: float, duration: Optional[float], url: str):
-    users = create_users(num_users)
-
-    print(f"Starting mock data generator")
-    print(f"  Users    : {num_users}")
-    print(f"  Rate     : 1 event every {rate_seconds}s ({1/rate_seconds:.1f}/s)")
-    print(f"  Duration : {'unlimited (Ctrl+C to stop)' if duration is None else f'{duration}s'}")
-    print(f"  Endpoint : {url}")
-    print()
-    print(f"{'Archetype':<16} {'UserID':<12} {'Session':<14} {'Event':<14} {'Product':<35} {'Price':>8}  Status")
-    print("-" * 110)
-
-    sent = 0
-    failed = 0
+def _send_loop(users: List[dict], rate_seconds: float, duration: Optional[float], url: str, sent: int = 0, failed: int = 0) -> tuple:
+    """Inner send loop. Returns (sent, failed) counts."""
     start_time = time.time()
-
     try:
         while True:
             if duration and (time.time() - start_time) >= duration:
@@ -199,7 +195,57 @@ def run(num_users: int, rate_seconds: float, duration: Optional[float], url: str
             )
 
             time.sleep(rate_seconds)
+    except KeyboardInterrupt:
+        pass
 
+    return sent, failed
+
+
+def run(num_users: int, rate_seconds: float, duration: Optional[float], url: str, seed_events: int = 0):
+    print(f"Starting mock data generator")
+    print(f"  Users    : {num_users}")
+    print(f"  Rate     : 1 event every {rate_seconds}s ({1/rate_seconds:.1f}/s)")
+    print(f"  Duration : {'unlimited (Ctrl+C to stop)' if duration is None else f'{duration}s'}")
+    print(f"  Seed     : {seed_events} events at startup" if seed_events > 0 else f"  Seed     : disabled")
+    print(f"  Endpoint : {url}")
+    print()
+    print(f"{'Archetype':<16} {'UserID':<12} {'Session':<14} {'Event':<14} {'Product':<35} {'Price':>8}  Status")
+    print("-" * 110)
+
+    sent = 0
+    failed = 0
+
+    # ── Seed burst: generate many events quickly to bootstrap clustering ────────
+    if seed_events > 0:
+        SEED_USERS = max(num_users, 20)
+        print(f"\n── Seed burst: {seed_events} events across {SEED_USERS} users (no rate limit) ──")
+        seed_user_pool = create_users(SEED_USERS)
+        for _ in range(seed_events):
+            user = random.choice(seed_user_pool)
+            event = build_event(user["user_id"], user["session_id"], user["archetype"])
+            ok = send_event(event, url)
+            if ok:
+                sent += 1
+            else:
+                failed += 1
+            status = "✓" if ok else "✗ FAILED"
+            product_name = event["product_details"]["name"][:33]
+            print(
+                f"{user['archetype']:<16} "
+                f"{user['user_id']:<12} "
+                f"{user['session_id']:<14} "
+                f"{event['event_type']:<14} "
+                f"{product_name:<35} "
+                f"€{event['price']:>7.2f}  {status} [SEED]"
+            )
+        print(f"\n── Seed complete ({sent} sent). Switching to normal rate ──\n")
+
+    # ── Normal continuous loop ──────────────────────────────────────────────────
+    users = create_users(num_users)
+    start_time = time.time()
+
+    try:
+        sent, failed = _send_loop(users, rate_seconds, duration, url, sent, failed)
     except KeyboardInterrupt:
         pass
 
@@ -216,10 +262,11 @@ def run(num_users: int, rate_seconds: float, duration: Optional[float], url: str
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Stream mock user events to the ingest API")
-    parser.add_argument("--users",    type=int,   default=5,         help="Number of simulated users (default: 5)")
-    parser.add_argument("--rate",     type=float, default=1.0,       help="Seconds between events (default: 1.0)")
-    parser.add_argument("--duration", type=float, default=None,      help="Stop after N seconds (default: run forever)")
-    parser.add_argument("--url",      type=str,   default=INGEST_URL, help=f"Ingest URL (default: {INGEST_URL})")
+    parser.add_argument("--users",       type=int,   default=5,         help="Number of simulated users (default: 5)")
+    parser.add_argument("--rate",        type=float, default=1.0,       help="Seconds between events (default: 1.0)")
+    parser.add_argument("--duration",    type=float, default=None,      help="Stop after N seconds (default: run forever)")
+    parser.add_argument("--url",         type=str,   default=INGEST_URL, help=f"Ingest URL (default: {INGEST_URL})")
+    parser.add_argument("--seed-events", type=int,   default=0,         help="Generate N events at full speed before normal operation, to bootstrap clustering (default: 0)")
     args = parser.parse_args()
 
-    run(args.users, args.rate, args.duration, args.url)
+    run(args.users, args.rate, args.duration, args.url, args.seed_events)

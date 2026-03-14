@@ -1,12 +1,19 @@
-"""Rules engine consumer - processes events from Kafka and stores personas in Redis."""
+"""Rules engine consumer - processes events from Kafka, stores personas in Redis,
+raw events and weighted user features in PostgreSQL."""
 
+import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from datetime import datetime
 from kafka import KafkaConsumer
 import redis
+from kafka import KafkaConsumer
+
+import clustering
+from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, load_recommendation_rules, upsert_user_features
 from rules_engine import RulesEngine
 
 logging.basicConfig(
@@ -30,40 +37,271 @@ for attempt in range(1, 6):
             host=redis_host,
             password=redis_password,
             port=redis_port,
-            decode_responses=True
+            decode_responses=True,
         )
         if redis_client.ping():
             logger.info("Successfully connected to Redis")
             break
-    except Exception as e:
-        logger.error(f"Redis connection attempt {attempt}/5 failed: {e}")
+    except Exception as exc:
+        logger.error("Redis connection attempt %d/5 failed: %s", attempt, exc)
         if attempt < 5:
             time.sleep(2)
         else:
-            raise Exception("Failed to connect to Redis after 5 attempts")
+            raise RuntimeError("Failed to connect to Redis after 5 attempts") from exc
 
 kafka_server = os.getenv("KAFKA_BOOTSTRAP_SERVER", "kafka:9092")
 logger.info(f"Connecting to Kafka at {kafka_server}")
 
 consumer = None
-for attempt in range(1, 6):
+for attempt in range(1, 11):
     try:
         consumer = KafkaConsumer(
             "user-events",
             bootstrap_servers=kafka_server,
             value_deserializer=lambda m: json.loads(m.decode("utf-8")),
             auto_offset_reset="earliest",
-            enable_auto_commit=True,
-            group_id="rules-engine-group"
+            enable_auto_commit=False,
+            group_id="rules-engine-group",
+            # * Performance tuning: wait until at least 1KB is available before fetching
+            fetch_min_bytes=1024,
+            # * Cap the fetch wait so we never block longer than 500ms
+            fetch_max_wait_ms=500,
+            # * Pull up to 100 records per poll to align with batch processing
+            max_poll_records=100,
         )
         logger.info("Successfully connected to Kafka")
         break
-    except Exception as e:
-        logger.error(f"Kafka connection attempt {attempt}/5 failed: {e}")
+    except Exception as exc:
+        logger.error("Kafka connection attempt %d/10 failed: %s", attempt, exc)
+        if attempt < 10:
+            time.sleep(5)
+        else:
+            raise RuntimeError("Failed to connect to Kafka after 10 attempts") from exc
+
+postgres_host = os.getenv("POSTGRES_HOST", "postgres")
+postgres_password = os.getenv("POSTGRES_PASSWORD") or None
+postgres_user = os.getenv("POSTGRES_USER", "postgres")
+postgres_db = os.getenv("POSTGRES_DB", "postgres")
+
+logger.info("Connecting to PostgreSQL at %s", postgres_host)
+pg_conn = None
+for attempt in range(1, 6):
+    try:
+        pg_conn = psycopg2.connect(
+            dbname=postgres_db,
+            user=postgres_user,
+            password=postgres_password,
+            host=postgres_host,
+        )
+        logger.info("Successfully connected to PostgreSQL")
+        break
+    except Exception as exc:
+        logger.error("PostgreSQL connection attempt %d/5 failed: %s", attempt, exc)
         if attempt < 5:
             time.sleep(2)
         else:
-            raise Exception("Failed to connect to Kafka after 5 attempts")
+            raise RuntimeError("Failed to connect to PostgreSQL after 5 attempts") from exc
+
+init_schema(pg_conn)
+
+# ---------------------------------------------------------------------------
+# Clustering scheduler
+# ---------------------------------------------------------------------------
+
+# In-memory baselines shared between the main thread and the clustering
+# background thread.  Python GIL makes dict assignment atomic enough here.
+_baselines: dict = clustering.load_baselines(pg_conn)
+logger.info("Loaded %d baselines from DB", len(_baselines))
+
+_pg_conn_params = dict(
+    dbname=postgres_db,
+    user=postgres_user,
+    password=postgres_password,
+    host=postgres_host,
+)
+
+
+def _compute_cluster_filter_presets(conn) -> dict:
+    """Derive frontend boost presets (productCategory, brand, sortOrder) from cluster characteristics.
+
+    product_category is determined from the dominant value in raw_events for each cluster
+    (as tracked in the event payload), with gaming affinity as an override.
+    Rules are loaded from the recommendation_rules table so they can be
+    updated without redeploying code.
+    """
+    rules = load_recommendation_rules(conn)
+    dell_threshold   = rules.get("dell_affinity_threshold",   0.3)
+    high_price       = rules.get("high_price_threshold",      2000.0)
+    low_price        = rules.get("low_price_threshold",       500.0)
+    gaming_threshold = rules.get("gaming_affinity_threshold", 0.4)
+
+    interest_cols = [f"interest_{_slug(c)}" for c in KNOWN_CATEGORIES]
+    interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in interest_cols)
+
+    # Aggregate price + affinity + interest per cluster
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT
+                uc.cluster_id,
+                AVG(uf.avg_price) AS avg_price,
+                AVG(uf.dell_click_count::float   / NULLIF(uf.total_events::float, 0)) AS dell_affinity,
+                AVG(uf.gaming_click_count::float / NULLIF(uf.total_events::float, 0)) AS gaming_affinity,
+                {interest_sql}
+            FROM user_clusters uc
+            JOIN user_features uf ON uc.user_session = uf.user_session
+            GROUP BY uc.cluster_id
+        """)
+        col_names = [d[0] for d in cur.description]
+        cluster_rows = cur.fetchall()
+
+    cluster_stats = {str(r[0]): dict(zip(col_names, r)) for r in cluster_rows}
+
+    # Dominant product_category per cluster from raw events
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT uc.cluster_id, re.product_category, COUNT(*) AS cnt
+            FROM user_clusters uc
+            JOIN raw_events re ON uc.user_session = re.user_session
+            WHERE re.product_category IS NOT NULL
+            GROUP BY uc.cluster_id, re.product_category
+            ORDER BY uc.cluster_id, cnt DESC
+        """)
+        pc_rows = cur.fetchall()
+
+    # Pick the most frequent product_category per cluster (first row after ORDER BY cnt DESC)
+    dominant_category: dict[str, str] = {}
+    for cluster_id, product_category, _cnt in pc_rows:
+        cid = str(cluster_id)
+        if cid not in dominant_category:
+            dominant_category[cid] = product_category
+
+    presets = {}
+    for cid, cd in cluster_stats.items():
+        avg_price       = float(cd.get("avg_price")        or 0)
+        dell_affinity   = float(cd.get("dell_affinity")    or 0)
+        gaming_affinity = float(cd.get("gaming_affinity")  or 0)
+
+        # Top category_code by average interest score (for categoryCode filter)
+        cat_scores = [
+            (cat, float(cd.get(f"interest_{_slug(cat)}") or 0))
+            for cat in KNOWN_CATEGORIES
+        ]
+        cat_scores.sort(key=lambda x: x[1], reverse=True)
+        top_category = cat_scores[0][0] if cat_scores and cat_scores[0][1] > 0 else ""
+
+        # Gaming affinity overrides the product_category from raw events
+        if gaming_affinity > gaming_threshold:
+            product_category = "gaming"
+        else:
+            product_category = dominant_category.get(cid, "consumer")
+
+        top_brand  = "dell" if dell_affinity > dell_threshold else "all"
+
+        if avg_price > high_price:
+            sort_order = "price-desc"
+        elif 0 < avg_price < low_price:
+            sort_order = "price-asc"
+        else:
+            sort_order = "default"
+
+        presets[cid] = {
+            "productCategory": product_category,
+            "categoryCode":    top_category or "all",
+            "brand":           top_brand,
+            "sortOrder":       sort_order,
+        }
+
+    return presets
+
+
+def _sync_clusters_to_redis(conn) -> None:
+    """Write each user's cluster_id to their Redis hash and store per-cluster filter presets."""
+    try:
+        presets = _compute_cluster_filter_presets(conn)
+        for cluster_id, preset in presets.items():
+            redis_client.set(f"cluster_filters:{cluster_id}", json.dumps(preset))
+        logger.info("Stored filter presets for %d clusters in Redis", len(presets))
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_session, cluster_id FROM user_clusters")
+            assignments = cur.fetchall()
+
+        pipe = redis_client.pipeline()
+        for user_session, cluster_id in assignments:
+            pipe.hset(f"user:{user_session}", "cluster_id", str(cluster_id))
+        pipe.execute()
+        logger.info("Synced cluster_id for %d sessions to Redis", len(assignments))
+    except Exception as exc:
+        logger.error("Failed to sync clusters to Redis: %s", exc)
+
+
+def _clustering_job() -> None:
+    """Recalculate baselines (if stale) then run K-means. Reschedules itself daily."""
+    global _baselines
+    try:
+        conn = psycopg2.connect(**_pg_conn_params)
+        try:
+            if clustering.baselines_are_stale(conn):
+                logger.info("Baselines are stale — recalculating (monthly job)")
+                new_baselines = clustering.calculate_baselines(conn)
+                if new_baselines:
+                    _baselines = new_baselines
+            elif not _baselines:
+                _baselines = clustering.load_baselines(conn)
+            clustering.run_kmeans(conn, _baselines)
+            _sync_clusters_to_redis(conn)
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.error("Clustering job failed: %s", exc)
+    finally:
+        t = threading.Timer(86400, _clustering_job)
+        t.daemon = True
+        t.start()
+
+
+# First run after 60 s (let the consumer warm up), then every 24 h
+_initial_timer = threading.Timer(60, _clustering_job)
+_initial_timer.daemon = True
+_initial_timer.start()
+logger.info("Clustering scheduler started (first run in 60 s, then every 24 h)")
+
+
+# ---------------------------------------------------------------------------
+# Redis helpers
+# ---------------------------------------------------------------------------
+
+def _build_empty_stats(user_id) -> dict:
+    return {
+        "total_events": 0,
+        "event_count": 0,
+        "dell_clicks": 0,
+        "high_value_clicks": 0,
+        "gaming_clicks": 0,
+        "brand_distribution": {},
+        "category_distribution": {},
+        "category_interest": {},
+        "total_product_value_viewed": 0,
+        "high_value_products_viewed": 0,
+        "user_id": user_id,
+    }
+
+
+def event_fingerprint(event: dict) -> str:
+    """Return a deterministic fingerprint for an event."""
+    event_id = event.get("event_id")
+    if event_id:
+        return str(event_id)
+    key = f"{event.get('user_session')}:{event.get('event_type')}:{event.get('event_time')}:{event.get('product_id')}"
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def is_duplicate(fingerprint: str) -> bool:
+    """Return True if this event was already processed. Uses atomic SET NX."""
+    dedup_key = f"processed:{fingerprint}"
+    was_set = redis_client.set(dedup_key, "1", nx=True, ex=DEDUP_TTL_SECONDS)
+    return was_set is None
+
 
 def minute_bucket(timestamp_str: str) -> str:
     try:
@@ -75,6 +313,15 @@ def minute_bucket(timestamp_str: str) -> str:
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
     try:
         redis_key = f"user:{user_session}"
+        existing_raw = redis_client.hget(redis_key, "stats")
+        stats = json.loads(existing_raw) if existing_raw else _build_empty_stats(event.get("user_id"))
+
+        # Ensure category_interest exists for older Redis entries
+        if "category_interest" not in stats:
+            stats["category_interest"] = {}
+
+        event_type = event.get("event_type", "view")
+        weight = EVENT_WEIGHTS.get(event_type, 1)
 
         AVG_ENERGY_PER_CLICK_JOULES = 0.05
         CO2_GRAMS_PER_CLICK = 0.0025
@@ -100,17 +347,26 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             }
 
         stats["total_events"] += 1
+        stats["event_count"] = stats["total_events"]
 
         brand = event.get("brand", "unknown")
         stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
+        if brand == "dell":
+            stats["dell_clicks"] = stats.get("dell_clicks", 0) + 1
 
         category = event.get("category_code", "unknown")
         stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
+        stats["category_interest"][category] = stats["category_interest"].get(category, 0) + weight
 
         price = event.get("price", 0) or 0
         stats["total_product_value_viewed"] += price
         if price > 2000:
             stats["high_value_products_viewed"] += 1
+            stats["high_value_clicks"] = stats.get("high_value_clicks", 0) + 1
+
+        description = (event.get("product_details") or {}).get("description", "").lower()
+        if "gaming" in description or "gaming" in category.lower():
+            stats["gaming_clicks"] = stats.get("gaming_clicks", 0) + 1
 
         recommendation = (event.get("recommendation") or "off").lower()
         if recommendation == "on":
@@ -151,7 +407,7 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             "personas": json.dumps(list(personas)),
             "stats": json.dumps(stats),
             "user_id": str(event.get("user_id")),
-            "last_updated": time.time()
+            "last_updated": time.time(),
         })
 
         logger.info(
@@ -169,9 +425,8 @@ def process_event(event: dict) -> None:
         if event_time_str:
             try:
                 event_time = datetime.fromisoformat(event_time_str.replace('Z', '+00:00'))
-                process_time = datetime.now(event_time.tzinfo)
-                latency_ms = (process_time - event_time).total_seconds() * 1000
-                logger.info(f"Event latency: {latency_ms:.2f}ms (event created → engine processing)")
+                latency_ms = (datetime.now(event_time.tzinfo) - event_time).total_seconds() * 1000
+                logger.info("Event latency: %.2fms", latency_ms)
             except Exception:
                 pass
 
@@ -185,41 +440,180 @@ def process_event(event: dict) -> None:
         update_user_stats_in_redis(user_session, event, personas)
 
         if personas:
-            logger.info(f"Session {user_session}: Identified personas {personas}")
-        else:
-            logger.debug(f"Session {user_session}: No personas identified yet")
+            logger.info("Session %s: personas %s", user_session, personas)
 
-    except Exception as e:
-        logger.error(f"Error processing event: {e}")
+    except Exception as exc:
+        logger.error("Error processing event in Redis: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# Batch processing
+# ---------------------------------------------------------------------------
+
+def _pg_reconnect() -> None:
+    """Reconnect the global pg_conn if it has been closed or lost."""
+    global pg_conn
+    try:
+        if pg_conn and not pg_conn.closed:
+            return
+    except Exception:
+        pass
+    logger.warning("PostgreSQL connection lost — reconnecting...")
+    for attempt in range(1, 6):
+        try:
+            pg_conn = psycopg2.connect(
+                dbname=postgres_db,
+                user=postgres_user,
+                password=postgres_password,
+                host=postgres_host,
+            )
+            init_schema(pg_conn)
+            logger.info("PostgreSQL reconnected")
+            return
+        except Exception as exc:
+            logger.error("PG reconnect attempt %d/5 failed: %s", attempt, exc)
+            time.sleep(3)
+    logger.error("Could not reconnect to PostgreSQL — skipping PG writes for this batch")
+
+
+def _assign_predicted_clusters(sessions: list) -> None:
+    """For sessions not yet in user_clusters, predict cluster via the in-memory K-means model."""
+    if not sessions or not _baselines:
+        return
+    try:
+        conn = psycopg2.connect(**_pg_conn_params)
+        try:
+            with conn.cursor() as cur:
+                # * Find which sessions already have a cluster assignment
+                cur.execute(
+                    "SELECT user_session FROM user_clusters WHERE user_session = ANY(%s)",
+                    (sessions,),
+                )
+                already_clustered = {row[0] for row in cur.fetchall()}
+                new_sessions = [s for s in sessions if s not in already_clustered]
+                if not new_sessions:
+                    return
+
+                # * Load their features from PostgreSQL
+                cols_sql = ", ".join(["user_session"] + clustering.CLUSTER_FEATURES)
+                cur.execute(
+                    f"SELECT {cols_sql} FROM user_features WHERE user_session = ANY(%s)",
+                    (new_sessions,),
+                )
+                rows = cur.fetchall()
+
+            if not rows:
+                return
+
+            inserts = []
+            for row in rows:
+                session = row[0]
+                features = {
+                    clustering.CLUSTER_FEATURES[i]: row[i + 1]
+                    for i in range(len(clustering.CLUSTER_FEATURES))
+                }
+                cluster_id = clustering.predict_cluster(features, _baselines)
+                if cluster_id is not None:
+                    inserts.append((session, cluster_id))
+
+            if inserts:
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        "INSERT INTO user_clusters (user_session, cluster_id, pc1, pc2) "
+                        "VALUES (%s, %s, 0.0, 0.0) "
+                        "ON CONFLICT (user_session) DO NOTHING",
+                        inserts,
+                    )
+                conn.commit()
+                # * Also cache cluster_id in Redis for fast API access
+                for session, cluster_id in inserts:
+                    try:
+                        redis_client.hset(f"user:{session}", "cluster_id", str(cluster_id))
+                    except Exception:
+                        pass
+                logger.info(
+                    "Predicted and assigned clusters for %d new sessions", len(inserts)
+                )
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.error("Failed to assign predicted clusters: %s", exc)
+
+
+def flush_batch(batch: list) -> None:
+    """Process a full batch: update Redis per event, then bulk-write to PostgreSQL."""
+    if not batch:
+        return
+
+    logger.info("Flushing batch of %d events", len(batch))
+
+    for event in batch:
+        process_event_in_redis(event)
+
+    _pg_reconnect()
+    try:
+        insert_raw_events(pg_conn, batch)
+        upsert_user_features(pg_conn, batch)
+    except Exception as exc:
+        logger.error("PostgreSQL batch write failed: %s", exc)
+        try:
+            pg_conn.rollback()
+        except Exception:
+            pass
+        return
+
+    # * Predict cluster for any new sessions in this batch
+    sessions = list({e["user_session"] for e in batch if e.get("user_session")})
+    _assign_predicted_clusters(sessions)
+
+
+# ---------------------------------------------------------------------------
+# Main loop
+# ---------------------------------------------------------------------------
 
 def main():
     logger.info("Rules engine started - listening for events...")
 
-    event_count = 0
-    start_time = time.time()
+    batch: list = []
+    last_flush = time.time()
+    total_processed = 0
 
     try:
-        for message in consumer:
-            event = message.value
-            event_count += 1
+        while True:
+            # poll() blocks for up to BATCH_TIMEOUT_SECS * 1000 ms
+            records = consumer.poll(timeout_ms=BATCH_TIMEOUT_SECS * 1000, max_records=BATCH_SIZE)
 
             if event_count % 10 == 0:
                 elapsed = time.time() - start_time
                 throughput = event_count / elapsed
                 logger.info(f"Throughput: {throughput:.2f} events/sec ({event_count} events processed)")
 
-            logger.info(f"Received event: {event}")
-            process_event(event)
+            now = time.time()
+            batch_ready = len(batch) >= BATCH_SIZE
+            timeout_reached = (now - last_flush) >= BATCH_TIMEOUT_SECS and len(batch) > 0
+
+            if batch_ready or timeout_reached:
+                flush_batch(batch)
+                total_processed += len(batch)
+                batch = []
+                last_flush = now
+                consumer.commit()
+                logger.info("Total events processed so far: %d", total_processed)
 
     except KeyboardInterrupt:
-        logger.info("Shutting down rules engine...")
-    except Exception as e:
-        logger.error(f"Fatal error in consumer loop: {e}")
+        logger.info("Shutting down — flushing remaining %d events...", len(batch))
+        flush_batch(batch)
+    except Exception as exc:
+        logger.error("Fatal error in consumer loop: %s", exc)
         raise
     finally:
+        flush_batch(batch)
         consumer.close()
         redis_client.close()
+        if pg_conn:
+            pg_conn.close()
         logger.info("Rules engine stopped")
+
 
 if __name__ == "__main__":
     main()

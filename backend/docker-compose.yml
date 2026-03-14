@@ -8,14 +8,32 @@ services:
     hostname: ${REDIS_HOST}
     container_name: redis
     ports:
-      - "6379:6379"
+      - "6380:6379"
     command: redis-server --save 20 1 --loglevel warning --requirepass "${REDIS_PASSWORD}" --port 6379
     volumes:
       - cache:/data
     networks:
       - context-engine-network
 
-    
+  # Postgres is used for storing complete user features
+  postgres:
+    image: postgres:latest
+    restart: always
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks:
+      - context-engine-network
+
+  adminer:
+    image: adminer:latest
+    restart: always
+    ports:
+      - 8080:8080
+  
 
   kafka:
     image: confluentinc/cp-kafka:7.8.0
@@ -35,17 +53,19 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: 1
+      # * 6 partitions so sessions are spread across partitions (keyed by user_session)
+      KAFKA_NUM_PARTITIONS: 6
     ports:
       - "9092:9092"
       - "9093:9093"
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
-      interval: 30s
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
       timeout: 10s
-      retries: 3
-      start_period: 5s
+      retries: 10
+      start_period: 30s
     networks:
       - context-engine-network
     restart: unless-stopped
@@ -57,6 +77,7 @@ services:
     environment:
       - REDIS_HOST=${REDIS_HOST}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_PORT=6379
       - PYTHONPATH=.
     command: pytest
     depends_on:
@@ -77,6 +98,10 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       REDIS_PORT: 6379
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
     ports:
       - "8010:8000"
     networks:
@@ -84,6 +109,8 @@ services:
     depends_on:
       - kafka
       - redis
+      - postgres
+    restart: unless-stopped
 
   # --- REDUCER ---
   reducer:
@@ -103,16 +130,15 @@ services:
     container_name: mock-data
     environment:
       INGEST_URL: http://ingest:8000/events
-    command: >
-      python generate_mock_data.py
-      --users ${MOCK_USERS:-5}
-      --rate ${MOCK_RATE:-1.0}
+      MOCK_USERS: ${MOCK_USERS:-5}
+      MOCK_RATE: ${MOCK_RATE:-1.0}
+      MOCK_SEED_EVENTS: ${MOCK_SEED_EVENTS:-0}
+    command: sh -c "python generate_mock_data.py --users $$MOCK_USERS --rate $$MOCK_RATE --seed-events $$MOCK_SEED_EVENTS"
     depends_on:
       - ingest
     networks:
       - context-engine-network
-    profiles:
-      - mock
+    restart: on-failure
 
   # --- ENGINE ---
   engine:
@@ -123,17 +149,27 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       REDIS_PORT: 6379
+      POSTGRES_HOST: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
     networks:
       - context-engine-network
     depends_on:
-      - kafka
-      - redis
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_started
+    restart: unless-stopped
 
 
 volumes:
   cache:
     driver: local
   kafka_data:
+  pgdata:
 
 networks:
   context-engine-network:
