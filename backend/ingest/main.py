@@ -443,3 +443,62 @@ def health_check():
         "redis": redis_status,
         "kafka": "connected"
     }
+
+# Manual product mapping dictionary
+RECOMMENDATIONS = {
+    1: [7, 8],   # Inspiron 15 -> Wireless KB+Mouse, Docking Station (budget laptop accessories)
+    2: [8, 5],   # XPS 13 Plus -> Docking Station, 4K Monitor (ultrabook users want a desk setup)
+    3: [9],      # Alienware Aurora Desktop -> Alienware Curved Monitor (gaming ecosystem match)
+    4: [7, 8],   # Latitude 7440 Business -> Wireless KB+Mouse, Docking Station (business desk setup)
+    5: [2, 6],   # UltraSharp 4K Monitor -> XPS 13 Plus, Precision Workstation (monitor buyers need a machine)
+    6: [5, 7],   # Precision Workstation -> 4K Monitor, Wireless KB+Mouse (workstation needs peripherals)
+    7: [8, 5],   # Wireless KB+Mouse -> Docking Station, 4K Monitor (accessory bundle upsell)
+    8: [5, 7],   # Docking Station -> 4K Monitor, Wireless KB+Mouse (desk setup completion)
+    9: [3],      # Alienware Monitor -> Alienware Aurora Desktop (gaming brand pairing)
+    10: [6, 8],  # PowerEdge Server -> Precision Workstation, Docking Station (enterprise environment)
+}
+
+# GET endpoint to receive recommended products for user
+@app.get("/recommendations/{user_id}")
+def get_recommendations(user_id: str):
+    if not pg_client:
+        raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
+    try:
+        # Reconnect if the connection was lost
+        if pg_client.closed:
+            raise HTTPException(status_code=503, detail="PostgreSQL connection closed")
+        
+        with pg_client.cursor() as cur:
+            cur.execute("""
+                SELECT product_id
+                FROM raw_events
+                WHERE user_id = %s
+                ORDER BY event_time desc
+                LIMIT 10;
+            """, (user_id,))
+            # Returns iterator with tuple for each column
+            rows = cur.fetchall()
+
+            # Calculates recommended product based on last 10 events
+            user_recs = {}
+            for row in rows:
+                if row[0] in RECOMMENDATIONS:
+                    for rec in RECOMMENDATIONS[row[0]]:
+                        if rec not in user_recs:
+                            user_recs[rec] = 1
+                        else:
+                            user_recs[rec] += 1
+            
+            # Check if nothing recommended
+            if not user_recs:
+                return {"recommendations": []}
+
+            # Return top three recommended products
+            top_recs = sorted(user_recs, key=user_recs.get, reverse=True)[:3]
+            return {"recommendations": top_recs}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error fetching recommendations: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
