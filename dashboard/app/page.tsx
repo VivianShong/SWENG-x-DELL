@@ -26,7 +26,20 @@ function MiniLineChart({
   const height = 260;
   const padding = 36;
 
-  const safeData = data.length > 0 ? data : [{ time: "00:00", energy: 0, co2: 0, total_events: 0, recommendation_on_clicks: 0, recommendation_off_clicks: 0 }];
+  const safeData =
+    data.length > 0
+      ? data
+      : [
+          {
+            time: "00:00",
+            energy: 0,
+            co2: 0,
+            total_events: 0,
+            recommendation_on_clicks: 0,
+            recommendation_off_clicks: 0
+          }
+        ];
+
   const maxValue = Math.max(
     ...safeData.map((d) => Math.max(Number(d.energy || 0), Number(d.co2 || 0))),
     1
@@ -54,15 +67,68 @@ function MiniLineChart({
       <div className="section-title">{title}</div>
       <div className="section-divider"></div>
 
-      <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: "#4a5568" }}>
-        <span><span style={{ display: "inline-block", width: 12, height: 12, background: energyColor, borderRadius: 999, marginRight: 8 }}></span>Energy (J)</span>
-        <span><span style={{ display: "inline-block", width: 12, height: 12, background: co2Color, borderRadius: 999, marginRight: 8 }}></span>CO₂ (g)</span>
+      <div
+        style={{
+          display: "flex",
+          gap: "18px",
+          marginBottom: "12px",
+          fontSize: "0.88rem",
+          color: "#4a5568"
+        }}
+      >
+        <span>
+          <span
+            style={{
+              display: "inline-block",
+              width: 12,
+              height: 12,
+              background: energyColor,
+              borderRadius: 999,
+              marginRight: 8
+            }}
+          ></span>
+          Energy (J)
+        </span>
+        <span>
+          <span
+            style={{
+              display: "inline-block",
+              width: 12,
+              height: 12,
+              background: co2Color,
+              borderRadius: 999,
+              marginRight: 8
+            }}
+          ></span>
+          CO₂ (g)
+        </span>
       </div>
 
       <div style={{ overflowX: "auto" }}>
-        <svg width={width} height={height} style={{ width: "100%", minWidth: 700, background: "#f8fafc", borderRadius: 12 }}>
-          <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#d0d8e4" />
-          <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="#d0d8e4" />
+        <svg
+          width={width}
+          height={height}
+          style={{
+            width: "100%",
+            minWidth: 700,
+            background: "#f8fafc",
+            borderRadius: 12
+          }}
+        >
+          <line
+            x1={padding}
+            y1={height - padding}
+            x2={width - padding}
+            y2={height - padding}
+            stroke="#d0d8e4"
+          />
+          <line
+            x1={padding}
+            y1={padding}
+            x2={padding}
+            y2={height - padding}
+            stroke="#d0d8e4"
+          />
 
           <path d={energyPath} fill="none" stroke={energyColor} strokeWidth="3" />
           <path d={co2Path} fill="none" stroke={co2Color} strokeWidth="3" />
@@ -99,24 +165,33 @@ export default function Dashboard() {
   const [showModal, setShowModal] = useState(false);
 
   const fetchSessions = async () => {
-    const res = await fetch("http://localhost:8010/sessions");
-    const data = await res.json();
-    const sorted = [...(data["users"] ?? [])].sort((a, b) => a["user_id"] - b["user_id"]);
-    setUsers(sorted);
-    setTotalUsers(data["total_users"]);
+    try {
+      const res = await fetch("http://localhost:8010/sessions");
+      const data = await res.json();
+
+      const sorted = [...(data["users"] ?? [])].sort(
+        (a, b) => Number(a["user_id"] ?? 0) - Number(b["user_id"] ?? 0)
+      );
+
+      setUsers(sorted);
+      setTotalUsers(Number(data["total_users"] || 0));
+    } catch (error) {
+      console.error("Failed to fetch sessions:", error);
+      setUsers([]);
+      setTotalUsers(0);
+    }
   };
 
   useEffect(() => {
-    (async function () {
-      const res = await fetch("http://localhost:8010/sessions");
-      const data = await res.json();
-      setUsers(data["users"] || []);
-      setTotalUsers(data["total_users"] || 0);
-    })();
+    fetchSessions();
   }, []);
 
   useEffect(() => {
-    if (users.length > 0) setViewedUser(String(users[0]["user_id"]));
+    if (users.length > 0) {
+      setViewedUser(String(users[0]["user_id"]));
+    } else {
+      setViewedUser("");
+    }
   }, [users]);
 
   useEffect(() => {
@@ -143,7 +218,17 @@ export default function Dashboard() {
   }, [viewedUser, users]);
 
   const allUsersHistory = useMemo(() => {
-    const byTime: Record<string, { time: string; energy: number; co2: number; total_events: number; recommendation_on_clicks: number; recommendation_off_clicks: number }> = {};
+    const byTime: Record<
+      string,
+      {
+        time: string;
+        energy: number;
+        co2: number;
+        total_events: number;
+        recommendation_on_clicks: number;
+        recommendation_off_clicks: number;
+      }
+    > = {};
 
     users.forEach((user) => {
       (user.sessions || []).forEach((session: any) => {
@@ -198,8 +283,14 @@ export default function Dashboard() {
 
   return (
     <>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+      <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+      />
+      <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
 
       <style>{`
         * { font-family: 'Inter', sans-serif; }
@@ -437,7 +528,7 @@ export default function Dashboard() {
               fontWeight: 600,
               fontSize: "0.88rem",
               textDecoration: "none",
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: "'Inter', sans-serif"
             }}
           >
             🗺️ View Clusters
@@ -454,12 +545,20 @@ export default function Dashboard() {
 
         <div className="user-select-wrapper">
           <span className="user-select-label">👤 Select User</span>
-          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection" value={viewedUser}>
+          <select
+            className="user-select-dropdown"
+            onChange={handleChange}
+            name="selection"
+            id="selection"
+            value={viewedUser}
+          >
             {users.map((item, key) => (
-              <option key={key} value={String(item["user_id"])}>{item["user_id"]}</option>
+              <option key={key} value={String(item["user_id"])}>
+                {item["user_id"]}
+              </option>
             ))}
           </select>
-          <span style={{ color: '#a0aab4', fontSize: '0.85rem' }}>{totalUsers} users total</span>
+          <span style={{ color: "#a0aab4", fontSize: "0.85rem" }}>{totalUsers} users total</span>
         </div>
 
         <div className="section-card">
@@ -494,7 +593,9 @@ export default function Dashboard() {
               <div className="stat-card">
                 <div className="stat-card-icon">🔀</div>
                 <div className="stat-card-label">Rec ON / OFF</div>
-                <div className="stat-card-value">{allUsersTotals.recOn} / {allUsersTotals.recOff}</div>
+                <div className="stat-card-value">
+                  {allUsersTotals.recOn} / {allUsersTotals.recOff}
+                </div>
                 <div className="stat-card-sub">Comparison across all users</div>
               </div>
             </div>
@@ -524,7 +625,9 @@ export default function Dashboard() {
             <div className="stat-card">
               <div className="stat-card-icon">💰</div>
               <div className="stat-card-label">Avg. Product Price</div>
-              <div className="stat-card-value">{averagePrice ? `€${Number(averagePrice).toFixed(2)}` : "—"}</div>
+              <div className="stat-card-value">
+                {averagePrice ? `€${Number(averagePrice).toFixed(2)}` : "—"}
+              </div>
               <div className="stat-card-sub">Per session</div>
             </div>
           </div>
@@ -577,27 +680,31 @@ export default function Dashboard() {
           <div className="section-title">User - {viewedUser}'s Personas</div>
           <div className="section-divider"></div>
           <div>
-            {personas.length > 0
-              ? personas.map((item, key) => (
-                  <span key={key} className="badge-persona">{item}</span>
-                ))
-              : <span className="badge-persona">Loading...</span>
-            }
+            {personas.length > 0 ? (
+              personas.map((item, key) => (
+                <span key={key} className="badge-persona">
+                  {item}
+                </span>
+              ))
+            ) : (
+              <span className="badge-persona">Loading...</span>
+            )}
           </div>
         </div>
 
         <div className="section-card">
           <div className="section-title">🏷️ Brand Loyalty</div>
           <div className="section-divider"></div>
-          {Object.entries(brandDistribution).length > 0
-            ? Object.entries(brandDistribution).map(([key, value]) => (
-                <div key={key} className="brand-row">
-                  <span className="brand-name">{key}</span>
-                  <span className="brand-value">{String(value)}</span>
-                </div>
-              ))
-            : <p style={{ color: '#a0aab4', fontSize: '0.9rem' }}>Loading brand data...</p>
-          }
+          {Object.entries(brandDistribution).length > 0 ? (
+            Object.entries(brandDistribution).map(([key, value]) => (
+              <div key={key} className="brand-row">
+                <span className="brand-name">{key}</span>
+                <span className="brand-value">{String(value)}</span>
+              </div>
+            ))
+          ) : (
+            <p style={{ color: "#a0aab4", fontSize: "0.9rem" }}>Loading brand data...</p>
+          )}
         </div>
 
         <div className="section-card">
@@ -605,7 +712,17 @@ export default function Dashboard() {
             <span className="dot-live"></span> Event Stream
           </div>
           <div className="section-divider"></div>
-          <div style={{ background: '#f8fafc', border: '1px dashed #d0d8e4', borderRadius: '10px', padding: '14px 20px', fontSize: '0.85rem', color: '#a0aab4', fontStyle: 'italic' }}>
+          <div
+            style={{
+              background: "#f8fafc",
+              border: "1px dashed #d0d8e4",
+              borderRadius: "10px",
+              padding: "14px 20px",
+              fontSize: "0.85rem",
+              color: "#a0aab4",
+              fontStyle: "italic"
+            }}
+          >
             Click products on the mock website, then come back here to see energy and CO₂ updates.
           </div>
         </div>
@@ -616,12 +733,15 @@ export default function Dashboard() {
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">⬡ About the Context Engine</div>
             <p className="modal-body-text">
-              The Dell User Context Engine analyses real-time user behaviour to build dynamic personas and deliver personalised experiences.
+              The Dell User Context Engine analyses real-time user behaviour to build dynamic personas
+              and deliver personalised experiences.
             </p>
             <div className="modal-info-row">📊 Tracks click-based energy and CO₂ metrics</div>
             <div className="modal-info-row">⚡ Processes live events via Kafka event streams</div>
             <div className="modal-info-row">🤖 Builds dynamic user personas in real-time</div>
-            <button className="modal-close-btn" onClick={() => setShowModal(false)}>Close</button>
+            <button className="modal-close-btn" onClick={() => setShowModal(false)}>
+              Close
+            </button>
           </div>
         </div>
       )}

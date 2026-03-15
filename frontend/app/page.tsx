@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 type Product = {
   id: number;
@@ -14,42 +14,53 @@ type Product = {
 
 const INGEST_URL = "http://localhost:8010/events";
 
-const getOrCreateSession = () => {
-  if (typeof window === "undefined") return "demo-session";
-  let session = localStorage.getItem("user_session");
-  if (!session) {
-    session = Math.random().toString(36).slice(2, 14);
-    localStorage.setItem("user_session", session);
-  }
-  return session;
-};
-
-const getOrCreateUserId = () => {
-  if (typeof window === "undefined") return 1001;
-  let userId = localStorage.getItem("user_id");
-  if (!userId) {
-    userId = String(Math.floor(Math.random() * 900000) + 100000);
-    localStorage.setItem("user_id", userId);
-  }
-  return Number(userId);
-};
-
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [recommendationOn, setRecommendationOn] = useState(true);
-
-  const userSession = useMemo(() => getOrCreateSession(), []);
-  const userId = useMemo(() => getOrCreateUserId(), []);
+  const [userSession, setUserSession] = useState<string>("");
+  const [userId, setUserId] = useState<number | null>(null);
+  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    (async function () {
-      const res = await fetch("/data/items.json");
-      const data = await res.json();
-      setProducts(data);
-    })();
+    const loadProducts = async () => {
+      try {
+        const res = await fetch("/data/items.json");
+        const data = await res.json();
+        setProducts(data);
+      } catch (error) {
+        console.error("Failed to load products:", error);
+      }
+    };
+
+    loadProducts();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    let session = localStorage.getItem("user_session");
+    if (!session) {
+      session = Math.random().toString(36).slice(2, 14);
+      localStorage.setItem("user_session", session);
+    }
+
+    let storedUserId = localStorage.getItem("user_id");
+    if (!storedUserId) {
+      storedUserId = String(Math.floor(Math.random() * 900000) + 100000);
+      localStorage.setItem("user_id", storedUserId);
+    }
+
+    setUserSession(session);
+    setUserId(Number(storedUserId));
+    setIsReady(true);
   }, []);
 
   const trackProductClick = async (item: Product) => {
+    if (!userSession || userId === null) {
+      console.warn("Tracking skipped: user session not ready yet");
+      return;
+    }
+
     const payload = {
       event_type: "product_click",
       user_id: userId,
@@ -155,6 +166,11 @@ export default function Home() {
             />
             Recommendation mode {recommendationOn ? "ON" : "OFF"}
           </label>
+          {!isReady && (
+            <p style={{ marginTop: "10px", color: "#666" }}>
+              Initialising session...
+            </p>
+          )}
         </div>
 
         <div className="product-container">
@@ -211,27 +227,6 @@ export default function Home() {
                         <div className="price-box">
                           <p className="price">{item.price}</p>
                         </div>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
-                        {item["product_category"] && (
-                          <span style={{
-                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
-                            background: '#f0f7ff', color: '#0076CE', border: '1px solid #c8e0f5',
-                            fontWeight: 500, textTransform: 'capitalize'
-                          }}>
-                            {item["product_category"]}
-                          </span>
-                        )}
-                        {item["brand"] && (
-                          <span style={{
-                            fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px',
-                            background: '#f5f5f5', color: '#666', border: '1px solid #e0e0e0',
-                            fontWeight: 500, textTransform: 'capitalize'
-                          }}>
-                            {item["brand"]}
-                          </span>
-                        )}
                       </div>
                     </div>
                   ))}
