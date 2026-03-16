@@ -472,7 +472,7 @@ def get_recommendations(user_id: str):
             cur.execute("""
                 SELECT product_id
                 FROM raw_events
-                WHERE user_id = %s
+                WHERE event_type = 'buy' AND user_id = %s
                 ORDER BY event_time desc
                 LIMIT 10;
             """, (user_id,))
