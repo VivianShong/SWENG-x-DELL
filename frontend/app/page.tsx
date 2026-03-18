@@ -248,19 +248,17 @@ export default function Home() {
               <div className="product-grid">
                 { displayedProducts.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((item, key) => (
                   <div className="showcase" key={key} id={`${item["id"]}`}>
-                    <div className="showcase-banner" id={`${item["id"]}`}>
+                    <div className="showcase-banner w-[300px] h-[300px] relative flex items-center justify-center p-4 bg-white overflow-hidden" id={`${item["id"]}`}>
                       <img
                         src={item["imageSrc"]}
                         alt={item["name"]}
-                        className="product-img default"
-                        width={300}
+                        className="product-img default w-full h-full !object-contain"
                         id={`${item["id"]}`}
                       />
                       <img
                         src={item["imageSrc"]}
                         alt={item["name"]}
-                        className="product-img hover"
-                        width={300}
+                        className="product-img hover w-full h-full !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100"
                         id={`${item["id"]}`}
                       />
 
