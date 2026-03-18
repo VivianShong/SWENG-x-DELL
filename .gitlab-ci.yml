@@ -66,8 +66,18 @@ dashboard_check:
   script:
     - cd dashboard
     - npm ci
-    - npm run lint
-    - npm run build
+    - npm run lint > lint.log 2>&1
+    - cat lint.log
+    - npm run build > build.log 2>&1
+    - cat build.log
+
+  artifacts:
+    when: always
+    paths:
+      - dashboard/lint.log
+      - dashboard/build.log
+    expire_in: 1 week
+
   rules:
     - changes:
         - dashboard/**/*
