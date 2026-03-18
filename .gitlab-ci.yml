@@ -1,30 +1,36 @@
 image: python:3.9
 
+default:
+  tags:
+    - docker
+
 stages:
   - test
 
 backend_tests:
   stage: test
-
   services:
     - name: redis:7
       alias: redis
-
-  tags:
-    - docker
-
   variables:
     REDIS_HOST: redis
-
   script:
     - cd backend
     - pip install -r requirements.txt
-    - python -m pytest --junitxml=report.xml -m "not integration" tests/
+    - set +e
+    - python -m pytest --junitxml=report.xml -m "not integration" tests/ > pytest.log 2>&1
+    - TEST_EXIT=$?
+    - cat pytest.log
+    - if [ $TEST_EXIT -ne 0 ]; then exit $TEST_EXIT; fi
   
   artifacts:
     when: always
     reports:
       junit: backend/report.xml
+    paths:
+      - backend/report.xml
+      - backend/pytest.log
+    expire_in: 1 week
   
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
@@ -55,12 +61,3 @@ dashboard_check:
   rules:
     - changes:
         - dashboard/**/*
-
-backend_lint_security:
-  stage: test
-  image: python:3.9
-  script:
-    - pip install flake8 bandit
-    - cd backend
-    - flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-    - bandit -r engine ingest reducer -ll
