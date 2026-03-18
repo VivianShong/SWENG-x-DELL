@@ -1,8 +1,10 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response, Cookie
 from kafka import KafkaProducer
 from fastapi.middleware.cors import CORSMiddleware
 import json
 import os
+import uuid
+import time
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import logging
@@ -379,7 +381,8 @@ def get_sessions():
             user_session = key.removeprefix("user:")
             data = redis_client.hgetall(key)
 
-            if not data or "personas" not in data:
+            # if not data or "personas" not in data:
+            if not data:
                 continue
 
             personas = json.loads(data.get("personas", "[]"))
@@ -706,3 +709,54 @@ def get_recommendations(user_id: str):
     except Exception as e:
         logger.error("Error fetching recommendations: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/new-session")
+def new_session(response: Response):
+    """Generate a new session ID, set it as a cookie, and initialize in Redis."""
+    
+    session_id = str(uuid.uuid4())
+    
+    TTL = 3600 * 24 * 7
+    response.set_cookie(
+        key="session_id",
+        value=session_id,
+        max_age=TTL,  # Expires in 7 days (in seconds)
+        # httponly=True,          # Temporary disabled to avoid CORS issues
+        # samesite="lax",         # add proxying later
+        # secure=False            # 
+    )
+
+    if redis_client:
+        try:
+            redis_key = f"user:{session_id}"
+            redis_client.hset(redis_key, "last_updated", time.time())
+            redis_client.expire(redis_key, TTL)
+            logger.info(f"Initialized new session in Redis: {session_id}")
+        except Exception as e:
+            logger.error(f"Error initializing session in Redis: {e}")
+            
+    return {"status": "success", "message": "Session created", "session_id": session_id}
+
+
+@app.get("/check-session")
+def check_session(session_id: str | None = Cookie(default=None)):
+    """Check if the user has an active session cookie and validate it against Redis."""
+    
+    if not session_id:
+        raise HTTPException(status_code=401, detail="No active session cookie found")
+        
+    if redis_client:
+        try:
+            redis_key = f"user:{session_id}"
+            if not redis_client.exists(redis_key):
+                raise HTTPException(status_code=401, detail="Session expired or invalid in backend")
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Redis error during session check: {e}")
+            raise HTTPException(status_code=500, detail="Internal server error verifying session")
+
+    return {
+        "status": "active",
+        "session_id": session_id
+    }

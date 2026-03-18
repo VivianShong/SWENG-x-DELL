@@ -247,3 +247,29 @@ function sendEventToIngest(event) {
     console.error("[Ingest Error]", err);
   });
 }
+
+// TODO: add interval call?
+/**
+ * Check if session cookies are present, if not, fetch new ones from the backend. This is needed to ensure that we have the necessary cookies for tracking events, without forcing users to accept cookies just to get a session.
+ */
+async function checkSessionCookies() {
+  const cookieConsent = localStorage.getItem('cookieConsent');
+  if (!cookieConsent) {
+    console.log("No cookie consent found, skipping session cookie check.");
+    return;
+  }
+
+  console.log("Checking session cookies...")
+
+  const res = await fetch('http://localhost:8010/check-session', {
+    credentials: 'include'
+  });
+  const data = await res.json();
+
+  if (data.status != "active") {
+    await fetch('http://localhost:8010/new-session', { method: 'POST', credentials: 'include' });
+    console.log("New session cookies fetched.")
+  } else {
+    console.log("Already have active session cookies - skipping update.");
+  }
+}
