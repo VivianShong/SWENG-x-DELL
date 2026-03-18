@@ -43,3 +43,15 @@ frontend_check:
   rules:
     - changes:
         - frontend/**/*
+
+dashboard_check:
+  stage: test
+  image: node:20
+  script:
+    - cd dashboard
+    - npm ci
+    - npm run lint
+    - npm run build
+  rules:
+    - changes:
+        - dashboard/**/*
