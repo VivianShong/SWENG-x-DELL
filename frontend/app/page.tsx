@@ -23,7 +23,7 @@ export default function Home() {
     const [sortOrder, setSortOrder] = useState('default');
     const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
     const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
-    const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
+    const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([]);
     const [currentPage, setCurrentPage] = useState(1);
     const ITEMS_PER_PAGE = 6;
 
@@ -31,7 +31,7 @@ export default function Home() {
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
 
     const displayedProducts = useMemo(() => {
-      let filtered = products.filter((p) => {
+      const filtered = products.filter((p) => {
         const matchCategory = viewCategory === 'all' || p.product_category === viewCategory;
         const matchCategoryCode = viewCategoryCode === 'all' || p.category_code === viewCategoryCode;
         const matchBrand = viewBrand === 'all' || p.brand === viewBrand;
@@ -57,6 +57,7 @@ export default function Home() {
     }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases]);
 
     useEffect(() => {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCurrentPage(1);
     }, [viewCategory, viewCategoryCode, viewBrand]);
 
@@ -115,7 +116,7 @@ export default function Home() {
             const itemsRes = await fetch("/data/items.json");
             const allItems = await itemsRes.json();
             const recProducts = recommendations
-              .map((id: number) => allItems.find((p: any) => p.id === id))
+              .map((id: number) => allItems.find((p: Product) => p.id === id))
               .filter(Boolean);
             setRecommendedProducts(recProducts);
           } catch (_) {}
@@ -226,12 +227,12 @@ export default function Home() {
                   <div className="product-grid">
                     {recommendedProducts.map((item, key) => (
                       <div className="showcase" key={key} id={`rec-${item["id"]}`} style={{ position: 'relative' }}>
-                        <div className="showcase-banner">
+                        <div className="showcase-banner" style={{position: 'relative', width: 300, height: 300}}>
                           <span className="showcase-badge" style={{ background: '#0076CE', color: '#fff', fontSize: 'var(--fs-11)', fontWeight: 'var(--weight-600)', padding: '3px 10px', borderRadius: 'var(--border-radius-sm)', position: 'absolute', top: 12, left: 12, zIndex: 3, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                             Recommended
                           </span>
-                          <img src={item["imageSrc"]} alt={item["name"]} className="product-img default" width={300} />
-                          <img src={item["imageSrc"]} alt={item["name"]} className="product-img hover" width={300} />
+                          <Image src={item["imageSrc"]} alt={item["name"]} className="product-img default !object-contain" fill />
+                          <Image src={item["imageSrc"]} alt={item["name"]} className="product-img hover !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100" fill />
                         </div>
                         <div className="showcase-content">
                           <a href={"viewProduct?id=" + item["id"]} className="showcase-category" style={{ textTransform: 'capitalize' }}>{item["product_category"]}</a>
