@@ -23,8 +23,8 @@ function MiniLineChart({
   co2Color?: string;
 }) {
   const width = 900;
-  const height = 260;
-  const padding = 36;
+  const height = 340;
+  const padding = 60;
 
   const safeData =
     data.length > 0
@@ -62,10 +62,27 @@ function MiniLineChart({
     .map((d, i) => `${i === 0 ? "M" : "L"} ${xFor(i)} ${yFor(Number(d.co2 || 0))}`)
     .join(" ");
 
+  const yTicks = 5;
+  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue / yTicks) * i);
+
+  const labelStep =
+    safeData.length > 18 ? 4 : safeData.length > 10 ? 2 : 1;
+
   return (
     <div className="section-card">
       <div className="section-title">{title}</div>
       <div className="section-divider"></div>
+
+      <div
+        style={{
+          fontSize: "0.9rem",
+          fontWeight: 600,
+          color: "#4a5568",
+          marginBottom: "10px"
+        }}
+      >
+        Trend of estimated Energy and CO₂ over time
+      </div>
 
       <div
         style={{
@@ -115,33 +132,93 @@ function MiniLineChart({
             borderRadius: 12
           }}
         >
+          {tickValues.map((tick, i) => {
+            const y = yFor(tick);
+            return (
+              <g key={`tick-${i}`}>
+                <line
+                  x1={padding}
+                  y1={y}
+                  x2={width - padding}
+                  y2={y}
+                  stroke="#e2e8f0"
+                  strokeDasharray="4 4"
+                />
+                <text
+                  x={padding - 10}
+                  y={y + 4}
+                  textAnchor="end"
+                  fontSize="11"
+                  fill="#8a97a8"
+                >
+                  {tick.toFixed(2)}
+                </text>
+              </g>
+            );
+          })}
+
           <line
             x1={padding}
             y1={height - padding}
             x2={width - padding}
             y2={height - padding}
-            stroke="#d0d8e4"
+            stroke="#b8c4d6"
+            strokeWidth="1.5"
           />
           <line
             x1={padding}
             y1={padding}
             x2={padding}
             y2={height - padding}
-            stroke="#d0d8e4"
+            stroke="#b8c4d6"
+            strokeWidth="1.5"
           />
 
           <path d={energyPath} fill="none" stroke={energyColor} strokeWidth="3" />
           <path d={co2Path} fill="none" stroke={co2Color} strokeWidth="3" />
 
           {safeData.map((d, i) => (
-            <g key={`energy-${i}`}>
-              <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="4" fill={energyColor} />
-              <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="4" fill={co2Color} />
-              <text x={xFor(i)} y={height - 10} textAnchor="middle" fontSize="11" fill="#8a97a8">
-                {d.time}
-              </text>
+            <g key={`point-${i}`}>
+              <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />
+              <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />
+
+              {i % labelStep === 0 && (
+                <text
+                  x={xFor(i)}
+                  y={height - padding + 28}
+                  textAnchor="end"
+                  fontSize="11"
+                  fill="#8a97a8"
+                  transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}
+                >
+                  {d.time}
+                </text>
+              )}
             </g>
           ))}
+
+          <text
+            x={width / 2}
+            y={height - 1}
+            textAnchor="middle"
+            fontSize="13"
+            fontWeight="600"
+            fill="#4a5568"
+          >
+            Time
+          </text>
+
+          <text
+            x={18}
+            y={height / 2}
+            textAnchor="middle"
+            fontSize="13"
+            fontWeight="600"
+            fill="#4a5568"
+            transform={`rotate(-90 18 ${height / 2})`}
+          >
+            Energy / CO₂
+          </text>
         </svg>
       </div>
     </div>
@@ -602,7 +679,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <MiniLineChart title="📈 All Users Energy & CO₂ Over Time" data={allUsersHistory} />
+        <MiniLineChart title="📈 All Users Energy & CO₂ Trend Over Time" data={allUsersHistory} />
 
         <div className="row g-4 mb-4">
           <div className="col-md-3">
@@ -674,7 +751,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <MiniLineChart title={`📈 User ${viewedUser} Energy & CO₂ Over Time`} data={selectedHistory} />
+        <MiniLineChart title={`📈 User ${viewedUser} Energy & CO₂ Trend Over Time`} data={selectedHistory} />
 
         <div className="section-card">
           <div className="section-title">User - {viewedUser}'s Personas</div>
