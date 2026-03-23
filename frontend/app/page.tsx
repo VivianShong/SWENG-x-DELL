@@ -54,14 +54,11 @@ export default function Home() {
         if (activeSortOrder === 'popularity') return (productPurchases[b.id] ?? 0) - (productPurchases[a.id] ?? 0);
         return 0;
       });
-<<<<<<< HEAD
-
-      setDisplayedProducts(filtered);
-      setCurrentPage(1);
-    };
-=======
     }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases]);
->>>>>>> 64120ce (Fixing image labels and other lint errors)
+
+    useEffect(() => {
+      setCurrentPage(1);
+    }, [viewCategory, viewCategoryCode, viewBrand]);
 
       useEffect(() => {
         (async function () {

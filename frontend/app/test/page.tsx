@@ -3,8 +3,15 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 
+interface Product {
+  id: number;
+  name: string;
+  imageSrc: string;
+  [key: string]: string | number;
+}
+
 export default function Home() {
-    const [products, setProducts] = useState<any[]>([]);
+    const [products, setProducts] = useState<Product[]>([]);
     
       useEffect(() => {
         (async function () {

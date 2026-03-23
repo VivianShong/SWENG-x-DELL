@@ -1,6 +1,7 @@
 'use client'
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from 'next/navigation';
 
@@ -87,9 +88,9 @@ export default function Home() {
 
                 <div className="product-box">
                 <div style={{ padding: '2rem 0' }}>
-                  <a href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: 'var(--fs-8)', color: 'var(--sonic-silver)', marginBottom: '1.5rem', textDecoration: 'none' }}>
+                  <Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: 'var(--fs-8)', color: 'var(--sonic-silver)', marginBottom: '1.5rem', textDecoration: 'none' }}>
                     ← Back to products
-                  </a>
+                  </Link>
                   <div style={{ display: 'flex', gap: '2.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
                     {productImageHref !== "" && (
                       <div style={{ flexShrink: 0, borderRadius: 'var(--border-radius-md)', overflow: 'hidden', border: '1px solid var(--cultured)' }}>
