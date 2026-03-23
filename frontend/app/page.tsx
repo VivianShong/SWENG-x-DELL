@@ -12,6 +12,9 @@ export default function Home() {
     const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
     const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
     const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
+    const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
+    const [currentPage, setCurrentPage] = useState(1);
+    const ITEMS_PER_PAGE = 6;
 
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
@@ -42,6 +45,7 @@ export default function Home() {
       });
 
       setDisplayedProducts(filtered);
+      setCurrentPage(1);
     };
 
       useEffect(() => {
@@ -84,6 +88,23 @@ export default function Home() {
           } catch (_) {
             // Preferences are best-effort; silently fall back to defaults
           }
+        })();
+
+        (async function () {
+          try {
+            const userId = localStorage.getItem("user_id");
+            if (!userId) return;
+            const res = await fetch(`http://localhost:8010/recommendations/${userId}`);
+            if (!res.ok) return;
+            const { recommendations } = await res.json();
+            if (!recommendations?.length) return;
+            const itemsRes = await fetch("/data/items.json");
+            const allItems = await itemsRes.json();
+            const recProducts = recommendations
+              .map((id: number) => allItems.find((p: any) => p.id === id))
+              .filter(Boolean);
+            setRecommendedProducts(recProducts);
+          } catch (_) {}
         })();
 
       }, []);
@@ -146,37 +167,35 @@ export default function Home() {
           <div className="container">
             <div className="product-box">
               <div className="product-main">
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
-                  <label>
-                    Category:{' '}
-                    <select value={viewCategory} onChange={(e) => setViewCategory(e.target.value)}>
-                      {categories.map((item, key) => (
-                        <option key={key} value={item}>{item}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    Type:{' '}
-                    <select value={viewCategoryCode} onChange={(e) => setViewCategoryCode(e.target.value)}>
-                      {categoryCodeOptions.map((item, key) => (
-                        <option key={key} value={item}>{item}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    Brand:{' '}
-                    <select value={viewBrand} onChange={(e) => setViewBrand(e.target.value)}>
-                      {brandOptions.map((item, key) => (
-                        <option key={key} value={item}>{item}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    Sort:{' '}
-                    <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}>
+                <div style={{
+                  display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center',
+                  marginBottom: '1.5rem', padding: '0.75rem 1rem',
+                  background: 'var(--cultured)', borderRadius: 'var(--border-radius-md)',
+                  border: '1px solid #e0e0e0'
+                }}>
+                  {([
+                    { label: 'Category', value: viewCategory, setter: setViewCategory, options: categories },
+                    { label: 'Type', value: viewCategoryCode, setter: setViewCategoryCode, options: categoryCodeOptions },
+                    { label: 'Brand', value: viewBrand, setter: setViewBrand, options: brandOptions },
+                  ] as const).map(({ label, value, setter, options }) => (
+                    <label key={label} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: 'var(--fs-8)', fontWeight: 'var(--weight-600)', color: 'var(--onyx)', textTransform: 'capitalize' }}>
+                      {label}
+                      <select value={value} onChange={(e) => setter(e.target.value)} style={{
+                        fontSize: 'var(--fs-8)', padding: '4px 8px', borderRadius: 'var(--border-radius-sm)',
+                        border: '1px solid #ccc', background: 'var(--white)', color: 'var(--eerie-black)',
+                        cursor: 'pointer'
+                      }}>
+                        {options.map((item, key) => <option key={key} value={item}>{item}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: 'var(--fs-8)', fontWeight: 'var(--weight-600)', color: 'var(--onyx)', marginLeft: 'auto' }}>
+                    Sort
+                    <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} style={{
+                      fontSize: 'var(--fs-8)', padding: '4px 8px', borderRadius: 'var(--border-radius-sm)',
+                      border: '1px solid #ccc', background: 'var(--white)', color: 'var(--eerie-black)',
+                      cursor: 'pointer'
+                    }}>
                       <option value="default">Default</option>
                       <option value="price-asc">Price: Low to High</option>
                       <option value="price-desc">Price: High to Low</option>
@@ -185,8 +204,49 @@ export default function Home() {
                   </label>
                 </div>
 
-                <div className="product-grid">
-                { displayedProducts.map((item, key) => (
+                {recommendedProducts.length > 0 && (
+                <div style={{ marginBottom: '2rem' }}>
+                  <h2 className="title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Recommended for You
+                    <span style={{ fontSize: 'var(--fs-9)', fontWeight: 'var(--weight-500)', background: '#0076CE', color: '#fff', padding: '2px 10px', borderRadius: '50px', letterSpacing: '0.5px' }}>
+                      Based on your purchases
+                    </span>
+                  </h2>
+                  <div className="product-grid">
+                    {recommendedProducts.map((item, key) => (
+                      <div className="showcase" key={key} id={`rec-${item["id"]}`} style={{ position: 'relative' }}>
+                        <div className="showcase-banner">
+                          <span className="showcase-badge" style={{ background: '#0076CE', color: '#fff', fontSize: 'var(--fs-11)', fontWeight: 'var(--weight-600)', padding: '3px 10px', borderRadius: 'var(--border-radius-sm)', position: 'absolute', top: 12, left: 12, zIndex: 3, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                            Recommended
+                          </span>
+                          <img src={item["imageSrc"]} alt={item["name"]} className="product-img default" width={300} />
+                          <img src={item["imageSrc"]} alt={item["name"]} className="product-img hover" width={300} />
+                        </div>
+                        <div className="showcase-content">
+                          <a href={"viewProduct?id=" + item["id"]} className="showcase-category" style={{ textTransform: 'capitalize' }}>{item["product_category"]}</a>
+                          <h3>
+                            <a href={"viewProduct?id=" + item["id"]} className="showcase-title">{item["name"]}</a>
+                          </h3>
+                          <div className="price-box">
+                            <p className="price">€{item["price"]}</p>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                            {item["brand"] && (
+                              <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: '50px', background: '#f5f5f5', color: '#666', border: '1px solid #e0e0e0', fontWeight: 500, textTransform: 'capitalize' }}>
+                                {item["brand"]}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <h2 className="title" style={{ marginTop: '2rem' }}>All Products</h2>
+                </div>
+              )}
+
+              <div className="product-grid">
+                { displayedProducts.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((item, key) => (
                   <div className="showcase" key={key} id={`${item["id"]}`}>
                     <div className="showcase-banner" id={`${item["id"]}`}>
                       <img
@@ -207,8 +267,8 @@ export default function Home() {
                     </div>
 
                     <div className="showcase-content" id={`${item["id"]}`}>
-                      <a href={"viewProduct?id="+item["id"]} className="showcase-category" id={`${item["id"]}`}>
-                        Product
+                      <a href={"viewProduct?id="+item["id"]} className="showcase-category" id={`${item["id"]}`} style={{ textTransform: 'capitalize' }}>
+                        {item["product_category"]}
                       </a>
 
                       <h3>
@@ -253,7 +313,42 @@ export default function Home() {
                   </div>))
                 }
                 </div>
-              </div>
+
+              {/* Pagination */}
+              {displayedProducts.length > ITEMS_PER_PAGE && (() => {
+                const totalPages = Math.ceil(displayedProducts.length / ITEMS_PER_PAGE);
+                return (
+                  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.4rem', padding: '2rem 0 1rem' }}>
+                    <button
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      disabled={currentPage === 1}
+                      style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === 1 ? 'var(--cultured)' : 'var(--white)', color: currentPage === 1 ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === 1 ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
+                    >
+                      ‹ Prev
+                    </button>
+
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                      <button
+                        key={page}
+                        onClick={() => setCurrentPage(page)}
+                        style={{ padding: '6px 12px', borderRadius: 'var(--border-radius-sm)', border: '1px solid', borderColor: page === currentPage ? '#0076CE' : 'var(--cultured)', background: page === currentPage ? '#0076CE' : 'var(--white)', color: page === currentPage ? '#fff' : 'var(--eerie-black)', cursor: 'pointer', fontWeight: page === currentPage ? 'var(--weight-600)' : 'var(--weight-400)', fontSize: 'var(--fs-8)', minWidth: 36 }}
+                      >
+                        {page}
+                      </button>
+                    ))}
+
+                    <button
+                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                      disabled={currentPage === totalPages}
+                      style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === totalPages ? 'var(--cultured)' : 'var(--white)', color: currentPage === totalPages ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === totalPages ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
+                    >
+                      Next ›
+                    </button>
+                  </div>
+                );
+              })()}
+
+              </div>{/* closes product-main */}
             </div>
           </div>
         </div>
