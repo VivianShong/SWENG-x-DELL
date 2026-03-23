@@ -1,6 +1,7 @@
 'use client'
 
 import Image from "next/image";
+import Icon from "@/components/Icon";
 import { useEffect, useState, useMemo } from "react";
 
 interface Product {
@@ -119,7 +120,9 @@ export default function Home() {
               .map((id: number) => allItems.find((p: Product) => p.id === id))
               .filter(Boolean);
             setRecommendedProducts(recProducts);
-          } catch (_) {}
+          } catch {
+            // ignore
+          }
         })();
 
       }, []);
@@ -150,22 +153,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="search-outline" suppressHydrationWarning></Icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="person-outline" suppressHydrationWarning></Icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="heart-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="bag-handle-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -292,11 +295,11 @@ export default function Home() {
                       </h3>
 
                       <div className="showcase-rating" id={`${item["id"]}`}>
-                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
+                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></Icon>
                       </div>
 
                       <div className="price-box" id={`${item["id"]}`}>

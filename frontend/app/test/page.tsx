@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import Icon from "../../components/Icon";
 
 interface Product {
   id: number;
@@ -47,22 +48,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline"></ion-icon>
+                <Icon name="search-outline"></Icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline"></ion-icon>
+                <Icon name="person-outline"></Icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline"></ion-icon>
+                <Icon name="heart-outline"></Icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline"></ion-icon>
+                <Icon name="bag-handle-outline"></Icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -111,11 +112,11 @@ export default function Home() {
                       </h3>
 
                       <div className="showcase-rating">
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star-outline"></ion-icon>
-                        <ion-icon name="star-outline"></ion-icon>
+                        <Icon name="star"></Icon>
+                        <Icon name="star"></Icon>
+                        <Icon name="star"></Icon>
+                        <Icon name="star-outline"></Icon>
+                        <Icon name="star-outline"></Icon>
                       </div>
 
                       <div className="price-box">

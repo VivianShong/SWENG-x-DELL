@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from 'next/navigation';
+import Icon from "../../components/Icon";
 
-export default function Home() {
+function ProductContent() {
   const searchParams = useSearchParams();
   const idString = searchParams.get("id");
   const id = idString ? parseInt(idString, 10) : null;
@@ -57,22 +58,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="search-outline" suppressHydrationWarning></Icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="person-outline" suppressHydrationWarning></Icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="heart-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="bag-handle-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -128,5 +129,13 @@ export default function Home() {
         </div>
       </main>
     </>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <ProductContent />
+    </Suspense>
   );
 }
