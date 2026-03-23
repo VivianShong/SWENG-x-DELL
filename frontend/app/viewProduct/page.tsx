@@ -6,7 +6,8 @@ import { useSearchParams } from 'next/navigation';
 
 export default function Home() {
   const searchParams = useSearchParams();
-  const id:any = searchParams.get("id");
+  const idString = searchParams.get("id");
+  const id = idString ? parseInt(idString, 10) : null;
 
   const [productName, setProductName] = useState("");
   const [productPrice, setProductPrice] = useState(0);
@@ -17,16 +18,18 @@ export default function Home() {
       (async function () {
         const res = await fetch("/data/items.json");
         const data = await res.json();
-        if (id!=null && id ) {
-          console.log(data[id-1])
-          setProductName(data[id-1]["name"]);
-          setProductPrice(data[id-1]["price"]);
-          setProductDescription(data[id-1]["description"]);
-          setProductImageHref(data[id-1]["imageSrc"]);
+        if (id) {
+          const product = data[id - 1];
+          if (product) {
+            setProductName(product["name"]);
+            setProductPrice(product["price"]);
+            setProductDescription(product["description"]);
+            setProductImageHref(product["imageSrc"]);
+          }
         }
       })();
   
-    }, []);
+    }, [id]);
   return (
     <>
     <div className="overlay" data-overlay></div>
@@ -36,7 +39,7 @@ export default function Home() {
         <div className="header-main">
           <div className="container">
             <a href="#" className="header-logo">
-              <img
+              <Image
                 src="/assets/images/logo/logo.svg"
                 alt="Anon's logo"
                 width={120}
