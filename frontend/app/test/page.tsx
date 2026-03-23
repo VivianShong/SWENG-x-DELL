@@ -1,16 +1,16 @@
 'use client'
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 export default function Home() {
-    const [products, setProducts] = useState([]);
+    const [products, setProducts] = useState<any[]>([]);
     
       useEffect(() => {
         (async function () {
           const res = await fetch("/data/items.json");
           const data = await res.json();
           setProducts(data);
-          console.log(data);
         })();
     
       }, []);
@@ -23,7 +23,7 @@ export default function Home() {
         <div className="header-main">
           <div className="container">
             <a href="#" className="header-logo">
-              <img
+              <Image
                 src="/assets/images/logo/logo.svg"
                 alt="Anon's logo"
                 width={120}
@@ -75,17 +75,19 @@ export default function Home() {
                 { products.map((item, key) => (
                   <div className="showcase" key={key}>
                     <div className="showcase-banner">
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
                         className="product-img default"
                         width={300}
+                        height={300}
                       />
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
                         className="product-img hover"
                         width={300}
+                        height={300}
                       />
 
                     </div>
