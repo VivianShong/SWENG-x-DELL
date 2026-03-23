@@ -1,0 +1,142 @@
+/*-----------------------------------*\
+  #BEAUTY — polish & visual enhancements
+\*-----------------------------------*/
+
+/* ── Font: Inter (overrides Poppins from style-prefix.css) ── */
+html, body, input, button, select, textarea {
+  font-family: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+/* ── Subtle page background ── */
+body {
+  background: #f4f6f9 !important;
+}
+
+html[data-theme="dark"] body {
+  background: #161921 !important;
+}
+
+/* ── Hero banner ── */
+.store-hero {
+  background: linear-gradient(120deg, #005f9e 0%, #0076CE 55%, #00a3e0 100%);
+  color: #fff;
+  padding: 2.2rem 1.5rem 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.store-hero-text h1 {
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  margin-bottom: 0.3rem;
+  line-height: 1.2;
+}
+
+.store-hero-text p {
+  font-size: 0.875rem;
+  opacity: 0.88;
+  font-weight: 400;
+}
+
+.store-hero-badge {
+  background: rgba(255,255,255,0.18);
+  border: 1px solid rgba(255,255,255,0.3);
+  border-radius: 50px;
+  padding: 0.4rem 1rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  backdrop-filter: blur(4px);
+  white-space: nowrap;
+}
+
+/* ── Main content card ── */
+.product-container {
+  background: var(--white);
+  border-radius: 14px;
+  box-shadow: 0 2px 20px rgba(0, 0, 0, 0.06);
+  margin: 1.25rem auto;
+  max-width: 1200px;
+  overflow: hidden;
+}
+
+html[data-theme="dark"] .product-container {
+  box-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* ── Filter bar ── */
+.filter-bar {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 1.75rem;
+  padding: 0.9rem 1.25rem;
+  background: var(--white);
+  border-radius: var(--border-radius-md);
+  border: 1px solid var(--cultured);
+  box-shadow: 0 1px 6px rgba(0,0,0,0.05);
+}
+
+html[data-theme="dark"] .filter-bar {
+  box-shadow: none;
+}
+
+/* ── Product cards ── */
+.showcase-card {
+  background: var(--white);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.07);
+  transition: box-shadow 0.22s ease, transform 0.22s ease, border-color 0.22s ease;
+}
+
+html[data-theme="dark"] .showcase-card {
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Section title accent ── */
+.title {
+  position: relative;
+  padding-left: 0.85rem !important;
+}
+
+.title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10%;
+  height: 80%;
+  width: 3px;
+  background: #0076CE;
+  border-radius: 4px;
+}
+
+/* ── Recommended badge ── */
+.showcase-badge {
+  box-shadow: 0 2px 8px rgba(0, 118, 206, 0.35);
+}
+
+/* ── Pagination ── */
+.pagination-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 2rem 0 1rem;
+}
+
+/* ── Scrollbar on product main ── */
+.product-main {
+  padding: 1.5rem 1.75rem;
+}
+
+/* ── Header shadow ── */
+.header-main {
+  box-shadow: 0 1px 8px rgba(0,0,0,0.07);
+}
+
+html[data-theme="dark"] .header-main {
+  box-shadow: 0 1px 8px rgba(0,0,0,0.4);
+}

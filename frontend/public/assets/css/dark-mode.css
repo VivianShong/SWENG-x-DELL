@@ -1,0 +1,184 @@
+/*-----------------------------------*\
+  #DARK MODE
+\*-----------------------------------*/
+
+html[data-theme="dark"] {
+  /* Remap core palette to soft dark (not OLED) */
+  --white:         #1c1f26;   /* main page background */
+  --cultured:      #252930;   /* cards, inputs, borders */
+  --eerie-black:   #e2e5ec;   /* primary text (was near-black) */
+  --onyx:          #cdd2de;   /* secondary text */
+  --sonic-silver:  #9099ad;   /* muted text */
+  --spanish-gray:  #7e8799;
+  --davys-gray:    #9099ad;
+  --salmon-pink:   hsl(353, 90%, 75%);  /* keep accent readable */
+}
+
+/* ── Body & scrollbar ── */
+html[data-theme="dark"] body {
+  background: #1c1f26;
+  color: #e2e5ec;
+}
+
+html[data-theme="dark"] body::-webkit-scrollbar-track { background: #1c1f26; border-left-color: #252930; }
+html[data-theme="dark"] body::-webkit-scrollbar-thumb { background: #3a3f4d; border-color: #1c1f26; }
+
+/* ── Header ── */
+html[data-theme="dark"] .header-main { background: #1c1f26; border-bottom-color: #2e3340; }
+html[data-theme="dark"] .search-btn  { background: #1c1f26; }
+html[data-theme="dark"] .header-search-container .search-field {
+  background: #252930;
+  border-color: #333845;
+  color: #e2e5ec;
+}
+html[data-theme="dark"] .header-search-container .search-field::placeholder { color: #9099ad; }
+
+/* ── Logo: keep Dell blue in light, go white in dark ── */
+html[data-theme="dark"] .header-logo img {
+  filter: brightness(0) invert(1);
+}
+
+/* ── Action buttons & count badge ── */
+html[data-theme="dark"] .action-btn  { color: #e2e5ec; }
+html[data-theme="dark"] .mobile-bottom-navigation { background: #252930; }
+
+/* ── Product grid ── */
+html[data-theme="dark"] .product-container { background: #1c1f26; }
+html[data-theme="dark"] .showcase {
+  background: #252930;
+  border-color: #2e3340;
+}
+html[data-theme="dark"] .showcase-content { background: #252930; }
+html[data-theme="dark"] .showcase-category { color: #9099ad; }
+html[data-theme="dark"] .showcase-title    { color: #e2e5ec; }
+html[data-theme="dark"] .price             { color: #e2e5ec; }
+html[data-theme="dark"] .title             { color: #e2e5ec; border-bottom-color: #2e3340; }
+
+/* ── Filter bar (inline-styled selects) ── */
+html[data-theme="dark"] select {
+  background: #1c1f26 !important;
+  color: #e2e5ec !important;
+  border-color: #333845 !important;
+}
+
+/* ── Pagination buttons ── */
+html[data-theme="dark"] .pagination-btn {
+  background: #252930;
+  color: #e2e5ec;
+  border-color: #333845;
+}
+
+/* ── Product detail page ── */
+html[data-theme="dark"] .product-container .container { background: #1c1f26; }
+
+/* ── Category / brand pill tags (hardcoded bg overrides) ── */
+html[data-theme="dark"] span[style*="f0f7ff"],
+html[data-theme="dark"] span[style*="#f0f7ff"] {
+  background: #1a2d42 !important;
+  color: #4da3ff !important;
+  border-color: #1e3a5c !important;
+}
+html[data-theme="dark"] span[style*="f5f5f5"],
+html[data-theme="dark"] span[style*="#f5f5f5"] {
+  background: #2a2d35 !important;
+  color: #9099ad !important;
+  border-color: #333845 !important;
+}
+
+/* ── Shopping buttons ── */
+html[data-theme="dark"] .shopping-button-cart {
+  background: #252930;
+  color: #e2e5ec;
+  border: 1px solid #333845;
+}
+html[data-theme="dark"] .shopping-button-purchase {
+  background: #e2e5ec !important;
+  color: #1c1f26 !important;
+}
+
+/* ── Cookie banner ── */
+html[data-theme="dark"] .cookie-banner,
+html[data-theme="dark"] [class*="cookie"] {
+  background: #252930 !important;
+  color: #e2e5ec !important;
+  border-color: #333845 !important;
+}
+
+/* ── Notification toast ── */
+html[data-theme="dark"] .notification-toast { background: #252930; }
+html[data-theme="dark"] .toast-title        { color: #e2e5ec; }
+
+/*-----------------------------------*\
+  #PRODUCT CARD ENHANCEMENTS
+  (applies in both light and dark mode)
+\*-----------------------------------*/
+
+.showcase-card {
+  border: 1px solid var(--cultured);
+  border-radius: var(--border-radius-md);
+  overflow: hidden;
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.showcase-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(0, 118, 206, 0.5);
+  box-shadow:
+    0 0 0 2px rgba(0, 118, 206, 0.15),
+    0 8px 24px rgba(0, 118, 206, 0.12),
+    0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="dark"] .showcase-card {
+  border-color: #2e3340;
+}
+
+html[data-theme="dark"] .showcase-card:hover {
+  border-color: rgba(77, 163, 255, 0.6);
+  box-shadow:
+    0 0 0 2px rgba(77, 163, 255, 0.2),
+    0 8px 28px rgba(77, 163, 255, 0.15),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Dark mode toggle switch ── */
+.theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 0.75rem;
+  color: var(--sonic-silver);
+  font-weight: 500;
+}
+
+.theme-toggle-track {
+  width: 38px;
+  height: 21px;
+  border-radius: 99px;
+  background: #cdd2de;
+  position: relative;
+  transition: background 0.25s;
+  flex-shrink: 0;
+}
+
+html[data-theme="dark"] .theme-toggle-track { background: #4da3ff; }
+
+.theme-toggle-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+  transition: transform 0.25s;
+}
+
+html[data-theme="dark"] .theme-toggle-thumb { transform: translateX(17px); }
