@@ -44,16 +44,16 @@ frontend_check:
   script:
     - cd frontend
     - npm ci
-    - npm run lint > lint.log 2>&1
+    - npm run lint > lint.log 2>&1 || (cat lint.log && exit 1)
     - cat lint.log
-    - npm run build > build.log 2>&1
+    - npm run build > build.log 2>&1 || (cat build.log && exit 1)
     - cat build.log
 
   artifacts:
     when: always
     paths:
-      - dashboard/lint.log
-      - dashboard/build.log
+      - frontend/lint.log
+      - frontend/build.log
     expire_in: 1 week
 
   rules:
