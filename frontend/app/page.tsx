@@ -1,15 +1,26 @@
 'use client'
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useEffect, useState, useMemo } from "react";
+
+interface Product {
+  id: number;
+  name: string;
+  description: string;
+  price: number;
+  product_category: string;
+  category_code: string;
+  brand: string;
+  imageSrc: string;
+}
 
 export default function Home() {
-    const [products, setProducts] = useState<any[]>([]);
+    const [products, setProducts] = useState<Product[]>([]);
     const [categories, setCategories] = useState<string[]>([]);
     const [viewCategory, setViewCategory] = useState('all');
     const [viewCategoryCode, setViewCategoryCode] = useState('all');
     const [viewBrand, setViewBrand] = useState('all');
     const [sortOrder, setSortOrder] = useState('default');
-    const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
     const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
     const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
     const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
@@ -19,15 +30,15 @@ export default function Home() {
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
 
-    const updateProducts = () => {
-      let filtered: any[] = products.filter((p) => {
+    const displayedProducts = useMemo(() => {
+      let filtered = products.filter((p) => {
         const matchCategory = viewCategory === 'all' || p.product_category === viewCategory;
         const matchCategoryCode = viewCategoryCode === 'all' || p.category_code === viewCategoryCode;
         const matchBrand = viewBrand === 'all' || p.brand === viewBrand;
         return matchCategory && matchCategoryCode && matchBrand;
       });
 
-      filtered = [...filtered].sort((a, b) => {
+      return [...filtered].sort((a, b) => {
         // Boost: items matching the cluster's preferred category/brand surface first
         if (boostPrefs) {
           const aScore = (a.product_category === boostPrefs.productCategory ? 2 : 0)
@@ -43,10 +54,14 @@ export default function Home() {
         if (activeSortOrder === 'popularity') return (productPurchases[b.id] ?? 0) - (productPurchases[a.id] ?? 0);
         return 0;
       });
+<<<<<<< HEAD
 
       setDisplayedProducts(filtered);
       setCurrentPage(1);
     };
+=======
+    }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases]);
+>>>>>>> 64120ce (Fixing image labels and other lint errors)
 
       useEffect(() => {
         (async function () {
@@ -69,7 +84,9 @@ export default function Home() {
             const map: Record<number, number> = {};
             for (const s of stats) map[s.product_id] = s.purchases;
             setProductPurchases(map);
-          } catch (_) {}
+          } catch {
+            // ignore
+          }
         })();
 
         (async function () {
@@ -85,7 +102,7 @@ export default function Home() {
               brand: filters.brand ?? "all",
               sortOrder: filters.sortOrder ?? "default",
             });
-          } catch (_) {
+          } catch {
             // Preferences are best-effort; silently fall back to defaults
           }
         })();
@@ -109,9 +126,6 @@ export default function Home() {
 
       }, []);
 
-      useEffect(() => {
-        updateProducts();
-      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases]);
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -121,7 +135,7 @@ export default function Home() {
         <div className="header-main">
           <div className="container">
             <a href="#" className="header-logo">
-              <img
+              <Image
                 src="/assets/images/logo/logo.svg"
                 alt="Anon's logo"
                 width={120}
@@ -249,16 +263,20 @@ export default function Home() {
                 { displayedProducts.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((item, key) => (
                   <div className="showcase" key={key} id={`${item["id"]}`}>
                     <div className="showcase-banner w-[300px] h-[300px] relative flex items-center justify-center p-4 bg-white overflow-hidden" id={`${item["id"]}`}>
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
-                        className="product-img default w-full h-full !object-contain"
+                        className="product-img default !object-contain"
+                        fill
+                        sizes="300px"
                         id={`${item["id"]}`}
                       />
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
-                        className="product-img hover w-full h-full !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100"
+                        className="product-img hover !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100"
+                        fill
+                        sizes="300px"
                         id={`${item["id"]}`}
                       />
 
