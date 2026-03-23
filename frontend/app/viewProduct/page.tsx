@@ -83,21 +83,39 @@ export default function Home() {
                 <h2 className="title">{productName}</h2>
 
                 <div className="product-box">
-                <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-                  <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-                    <div>
-                      {
-                        
-                        productImageHref!="" && <Image src={productImageHref} width={400} height={400}alt="product image"/>
-                      }
-                      <p className="text-2xl">{productName} - €{productPrice}</p><br></br> {/* Note from aidan: replace these br with proper css*/}
-                      <p className="text-sm">{productDescription}</p>
-                      <div className="shopping-button-div">
-                      <button className="shopping-button-cart" id="addToCart">Add to Cart</button>
-                      <button className="shopping-button-purchase" id="purchase">Purchase now</button>
+                <div style={{ padding: '2rem 0' }}>
+                  <a href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: 'var(--fs-8)', color: 'var(--sonic-silver)', marginBottom: '1.5rem', textDecoration: 'none' }}>
+                    ← Back to products
+                  </a>
+                  <div style={{ display: 'flex', gap: '2.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                    {productImageHref !== "" && (
+                      <div style={{ flexShrink: 0, borderRadius: 'var(--border-radius-md)', overflow: 'hidden', border: '1px solid var(--cultured)' }}>
+                        <Image src={productImageHref} width={380} height={380} alt="product image" style={{ display: 'block' }} />
+                      </div>
+                    )}
+                    <div style={{ flex: 1, minWidth: 260 }}>
+                      <p style={{ fontSize: 'var(--fs-8)', color: 'var(--salmon-pink)', fontWeight: 'var(--weight-500)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.5rem' }}>
+                        Dell Tech Store
+                      </p>
+                      <h1 style={{ fontSize: 'var(--fs-1)', fontWeight: 'var(--weight-600)', color: 'var(--eerie-black)', marginBottom: '0.75rem', lineHeight: 1.3 }}>
+                        {productName}
+                      </h1>
+                      <p style={{ fontSize: 'var(--fs-2)', fontWeight: 'var(--weight-700)', color: 'var(--eerie-black)', marginBottom: '1rem' }}>
+                        €{productPrice}
+                      </p>
+                      <p style={{ fontSize: 'var(--fs-7)', color: 'var(--sonic-silver)', lineHeight: 1.7, marginBottom: '1.75rem' }}>
+                        {productDescription}
+                      </p>
+                      <div className="shopping-button-div" style={{ flexDirection: 'row', gap: '0.75rem' }}>
+                        <button className="shopping-button-cart" id="addToCart" style={{ fontWeight: 'var(--weight-600)', fontSize: 'var(--fs-7)' }}>
+                          Add to Cart
+                        </button>
+                        <button className="shopping-button-purchase" id="purchase" style={{ background: 'var(--eerie-black)', color: 'var(--white)', fontWeight: 'var(--weight-600)', fontSize: 'var(--fs-7)' }}>
+                          Buy Now
+                        </button>
                       </div>
                     </div>
-                  </main>
+                  </div>
                 </div>
     </div>
               </div>
