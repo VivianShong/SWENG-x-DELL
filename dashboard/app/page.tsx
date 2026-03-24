@@ -126,68 +126,75 @@ function MiniLineChart({
   );
 }
 
+interface UserStats {
+  total_events: number;
+  average_product_price: number;
+  high_value_products_viewed: number;
+  brand_distribution: Record<string, number>;
+  energy_joules_total?: number;
+  co2_grams_total?: number;
+  recommendation_on_clicks?: number;
+  recommendation_off_clicks?: number;
+  sustainability_history?: HistoryPoint[];
+}
+
+interface UserSession {
+  personas: string[];
+  cluster_id?: number | null;
+  statistics: UserStats;
+}
+
+interface User {
+  user_id: string | number;
+  sessions: UserSession[] | null;
+}
+
 export default function Dashboard() {
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
-  const [personas, setPersonas] = useState([]);
-  const [totalEvents, setTotalEvents] = useState(0);
-  const [highValueProductsViewed, setHighValueProductsViewed] = useState(0);
-  const [averagePrice, setAveragePrice] = useState(0);
-  const [brandDistribution, setBrandDistribution] = useState({});
-  const [clusterId, setClusterId] = useState<number | null>(null);
-  const [energyTotal, setEnergyTotal] = useState(0);
-  const [co2Total, setCo2Total] = useState(0);
-  const [recommendationOnClicks, setRecommendationOnClicks] = useState(0);
-  const [recommendationOffClicks, setRecommendationOffClicks] = useState(0);
-  const [selectedHistory, setSelectedHistory] = useState<HistoryPoint[]>([]);
   const [showModal, setShowModal] = useState(false);
 
-  const fetchSessions = async () => {
-    const res = await fetch("http://localhost:8010/sessions");
-    const data = await res.json();
-    const sorted = [...(data["users"] ?? [])].sort((a, b) => a["user_id"] - b["user_id"]);
-    setUsers(sorted);
-    setTotalUsers(data["total_users"]);
-  };
-
   useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const res = await fetch("http://localhost:8010/sessions");
+        const data = await res.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sorted = [...(data["users"] ?? [])].sort((a: any, b: any) => Number(a["user_id"]) - Number(b["user_id"]));
+        setUsers(sorted);
+        setTotalUsers(data["total_users"]);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+
     fetchSessions();
     const interval = setInterval(fetchSessions, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    if (users.length > 0 && viewedUser === "") setViewedUser(users[0]["user_id"]);
-  }, [users]);
+  const effectiveViewedUser = viewedUser || (users.length > 0 ? String(users[0].user_id) : "");
 
-  useEffect(() => {
-    if (viewedUser != "") {
-      var data: any = {};
-      users.forEach((value) => {
-        if (value["user_id"] == viewedUser) data = value;
-      });
-      if (!data["sessions"]) return;
-      const session = data["sessions"][0];
-      const stats = session["statistics"] || {};
-      setPersonas(session["personas"]);
-      setTotalEvents(stats["total_events"]);
-      setAveragePrice(stats["average_product_price"]);
-      setHighValueProductsViewed(stats["high_value_products_viewed"]);
-      setBrandDistribution(stats["brand_distribution"]);
-      setClusterId(session["cluster_id"] ?? null);
-      setEnergyTotal(stats["energy_joules_total"] || 0);
-      setCo2Total(stats["co2_grams_total"] || 0);
-      setRecommendationOnClicks(stats["recommendation_on_clicks"] || 0);
-      setRecommendationOffClicks(stats["recommendation_off_clicks"] || 0);
-      setSelectedHistory(stats["sustainability_history"] || []);
-    }
-  }, [viewedUser, users]);
+  const currentUser = users.find((u) => String(u.user_id) === effectiveViewedUser);
+  const currentSession = currentUser?.sessions && currentUser.sessions.length > 0 ? currentUser.sessions[0] : null;
+
+  const personas = currentSession?.personas ?? [];
+  const totalEvents = currentSession?.statistics?.total_events ?? 0;
+  const averagePrice = currentSession?.statistics?.average_product_price ?? 0;
+  const highValueProductsViewed = currentSession?.statistics?.high_value_products_viewed ?? 0;
+  const brandDistribution = currentSession?.statistics?.brand_distribution ?? {};
+  const clusterId = currentSession?.cluster_id ?? null;
+  const energyTotal = currentSession?.statistics?.energy_joules_total ?? 0;
+  const co2Total = currentSession?.statistics?.co2_grams_total ?? 0;
+  const recommendationOnClicks = currentSession?.statistics?.recommendation_on_clicks ?? 0;
+  const recommendationOffClicks = currentSession?.statistics?.recommendation_off_clicks ?? 0;
+  const selectedHistory = currentSession?.statistics?.sustainability_history ?? [];
 
   const allUsersHistory = useMemo(() => {
     const byTime: Record<string, HistoryPoint> = {};
     users.forEach((user) => {
-      (user.sessions || []).forEach((session: any) => {
+      (user.sessions || []).forEach((session: UserSession) => {
         const history = session?.statistics?.sustainability_history || [];
         history.forEach((point: HistoryPoint) => {
           if (!byTime[point.time]) {
@@ -207,7 +214,7 @@ export default function Dashboard() {
   const allUsersTotals = useMemo(() => {
     let events = 0, energy = 0, co2 = 0, recOn = 0, recOff = 0;
     users.forEach((user) => {
-      (user.sessions || []).forEach((session: any) => {
+      (user.sessions || []).forEach((session: UserSession) => {
         const stats = session?.statistics || {};
         events += Number(stats.total_events || 0);
         energy += Number(stats.energy_joules_total || 0);
@@ -225,9 +232,6 @@ export default function Dashboard() {
 
   return (
     <>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-
       <style>{`
         * { font-family: 'Inter', sans-serif; }
         body { background-color: #f5f7fa; color: #1a1a2e; }
@@ -482,9 +486,9 @@ export default function Dashboard() {
         {/* User Selector */}
         <div className="user-select-wrapper">
           <span className="user-select-label">👤 Select User</span>
-          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection">
+          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection" value={effectiveViewedUser}>
             {users.map((item, key) => (
-              <option key={key} value={item["user_id"]}>{item["user_id"]}</option>
+              <option key={key} value={item.user_id}>{item.user_id}</option>
             ))}
           </select>
           <span style={{ color: '#a0aab4', fontSize: '0.85rem' }}>{totalUsers} users total</span>
@@ -616,7 +620,7 @@ export default function Dashboard() {
 
         {/* Personas */}
         <div className="section-card">
-          <div className="section-title">User - {viewedUser}'s Personas</div>
+          <div className="section-title">User - {effectiveViewedUser}&apos;s Personas</div>
           <div className="section-divider"></div>
           <div>
             {personas.length > 0

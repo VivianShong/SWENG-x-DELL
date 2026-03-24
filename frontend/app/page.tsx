@@ -1,18 +1,30 @@
 'use client'
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import Icon from "@/components/Icon";
+import { useEffect, useState, useMemo } from "react";
+
+interface Product {
+  id: number;
+  name: string;
+  description: string;
+  price: number;
+  product_category: string;
+  category_code: string;
+  brand: string;
+  imageSrc: string;
+}
 
 export default function Home() {
-    const [products, setProducts] = useState<any[]>([]);
+    const [products, setProducts] = useState<Product[]>([]);
     const [categories, setCategories] = useState<string[]>([]);
     const [viewCategory, setViewCategory] = useState('all');
     const [viewCategoryCode, setViewCategoryCode] = useState('all');
     const [viewBrand, setViewBrand] = useState('all');
     const [sortOrder, setSortOrder] = useState('default');
-    const [displayedProducts, setDisplayedProducts] = useState<any[]>([]);
     const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
     const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
-    const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
+    const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([]);
     const [currentPage, setCurrentPage] = useState(1);
     const [recommendationOn, setRecommendationOn] = useState(true);
     const ITEMS_PER_PAGE = 6;
@@ -20,15 +32,15 @@ export default function Home() {
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
     const brandOptions = ['all', ...Array.from(new Set(products.map((p) => p.brand))).sort()];
 
-    const updateProducts = () => {
-      let filtered: any[] = products.filter((p) => {
+    const displayedProducts = useMemo(() => {
+      const filtered = products.filter((p) => {
         const matchCategory = viewCategory === 'all' || p.product_category === viewCategory;
         const matchCategoryCode = viewCategoryCode === 'all' || p.category_code === viewCategoryCode;
         const matchBrand = viewBrand === 'all' || p.brand === viewBrand;
         return matchCategory && matchCategoryCode && matchBrand;
       });
 
-      filtered = [...filtered].sort((a, b) => {
+      return [...filtered].sort((a, b) => {
         if (recommendationOn) {
           // Boost: items matching the cluster's preferred category/brand surface first
           if (boostPrefs) {
@@ -48,10 +60,12 @@ export default function Home() {
         if (activeSortOrder === 'popularity') return (productPurchases[b.id] ?? 0) - (productPurchases[a.id] ?? 0);
         return 0;
       });
+    }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases, recommendationOn]);
 
-      setDisplayedProducts(filtered);
+    useEffect(() => {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCurrentPage(1);
-    };
+    }, [viewCategory, viewCategoryCode, viewBrand]);
 
     const sendEnergyEvent = (eventType: string) => {
       const userId = localStorage.getItem('user_id');
@@ -73,6 +87,7 @@ export default function Home() {
 
       useEffect(() => {
         const stored = localStorage.getItem('recommendation_on');
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (stored !== null) setRecommendationOn(stored === 'true');
 
         sendEnergyEvent('page_load');
@@ -97,7 +112,9 @@ export default function Home() {
             const map: Record<number, number> = {};
             for (const s of stats) map[s.product_id] = s.purchases;
             setProductPurchases(map);
-          } catch (_) {}
+          } catch {
+            // ignore
+          }
         })();
 
         (async function () {
@@ -113,7 +130,7 @@ export default function Home() {
               brand: filters.brand ?? "all",
               sortOrder: filters.sortOrder ?? "default",
             });
-          } catch (_) {
+          } catch {
             // Preferences are best-effort; silently fall back to defaults
           }
         })();
@@ -129,17 +146,15 @@ export default function Home() {
             const itemsRes = await fetch("/data/items.json");
             const allItems = await itemsRes.json();
             const recProducts = recommendations
-              .map((id: number) => allItems.find((p: any) => p.id === id))
+              .map((id: number) => allItems.find((p: Product) => p.id === id))
               .filter(Boolean);
             setRecommendedProducts(recProducts);
-          } catch (_) {}
+          } catch {
+            // ignore
+          }
         })();
 
       }, []);
-
-      useEffect(() => {
-        updateProducts();
-      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases, recommendationOn]);
 
       const visibleRecommendedProducts = recommendationOn ? recommendedProducts : [];
 
@@ -152,7 +167,7 @@ export default function Home() {
         <div className="header-main">
           <div className="container">
             <a href="#" className="header-logo">
-              <img
+              <Image
                 src="/assets/images/logo/logo.svg"
                 alt="Anon's logo"
                 width={120}
@@ -169,22 +184,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="search-outline" suppressHydrationWarning></Icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="person-outline" suppressHydrationWarning></Icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="heart-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="bag-handle-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -258,12 +273,12 @@ export default function Home() {
                   <div className="product-grid">
                     {recommendedProducts.map((item, key) => (
                       <div className="showcase" key={key} id={`rec-${item["id"]}`} style={{ position: 'relative' }}>
-                        <div className="showcase-banner">
+                        <div className="showcase-banner" style={{position: 'relative', width: 300, height: 300}}>
                           <span className="showcase-badge" style={{ background: '#0076CE', color: '#fff', fontSize: 'var(--fs-11)', fontWeight: 'var(--weight-600)', padding: '3px 10px', borderRadius: 'var(--border-radius-sm)', position: 'absolute', top: 12, left: 12, zIndex: 3, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                             Recommended
                           </span>
-                          <img src={item["imageSrc"]} alt={item["name"]} className="product-img default" width={300} />
-                          <img src={item["imageSrc"]} alt={item["name"]} className="product-img hover" width={300} />
+                          <Image src={item["imageSrc"]} alt={item["name"]} className="product-img default !object-contain" fill />
+                          <Image src={item["imageSrc"]} alt={item["name"]} className="product-img hover !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100" fill />
                         </div>
                         <div className="showcase-content">
                           <a href={"viewProduct?id=" + item["id"]} className="showcase-category" style={{ textTransform: 'capitalize' }}>{item["product_category"]}</a>
@@ -291,19 +306,21 @@ export default function Home() {
               <div className="product-grid">
                 { displayedProducts.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((item, key) => (
                   <div className="showcase" key={key} id={`${item["id"]}`}>
-                    <div className="showcase-banner" id={`${item["id"]}`}>
-                      <img
+                    <div className="showcase-banner w-[300px] h-[300px] relative flex items-center justify-center p-4 bg-white overflow-hidden" id={`${item["id"]}`}>
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
-                        className="product-img default"
-                        width={300}
+                        className="product-img default !object-contain"
+                        fill
+                        sizes="300px"
                         id={`${item["id"]}`}
                       />
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
-                        className="product-img hover"
-                        width={300}
+                        className="product-img hover !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100"
+                        fill
+                        sizes="300px"
                         id={`${item["id"]}`}
                       />
 
@@ -321,11 +338,11 @@ export default function Home() {
                       </h3>
 
                       <div className="showcase-rating" id={`${item["id"]}`}>
-                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
-                        <ion-icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></ion-icon>
+                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></Icon>
+                        <Icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></Icon>
                       </div>
 
                       <div className="price-box" id={`${item["id"]}`}>

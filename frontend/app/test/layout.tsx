@@ -1,3 +1,4 @@
+import Script from "next/script";
 import "./globals.css";
 import "../../public/assets/css/style-prefix.css";
 import type { ReactNode } from "react";
@@ -16,11 +17,11 @@ export default function RootLayout({
     <html lang="en">
       <head>
         {/* Ionicons */}
-        <script
+        <Script
           type="module"
           src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.esm.js"
         />
-        <script
+        <Script
           noModule
           src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.js"
         />

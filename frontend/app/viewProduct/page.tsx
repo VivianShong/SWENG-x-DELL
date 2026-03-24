@@ -1,12 +1,15 @@
 'use client'
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from 'next/navigation';
+import Icon from "../../components/Icon";
 
-export default function Home() {
+function ProductContent() {
   const searchParams = useSearchParams();
-  const id:any = searchParams.get("id");
+  const idString = searchParams.get("id");
+  const id = idString ? parseInt(idString, 10) : null;
 
   const [productName, setProductName] = useState("");
   const [productPrice, setProductPrice] = useState(0);
@@ -17,16 +20,18 @@ export default function Home() {
       (async function () {
         const res = await fetch("/data/items.json");
         const data = await res.json();
-        if (id!=null && id ) {
-          console.log(data[id-1])
-          setProductName(data[id-1]["name"]);
-          setProductPrice(data[id-1]["price"]);
-          setProductDescription(data[id-1]["description"]);
-          setProductImageHref(data[id-1]["imageSrc"]);
+        if (id) {
+          const product = data[id - 1];
+          if (product) {
+            setProductName(product["name"]);
+            setProductPrice(product["price"]);
+            setProductDescription(product["description"]);
+            setProductImageHref(product["imageSrc"]);
+          }
         }
       })();
   
-    }, []);
+    }, [id]);
   return (
     <>
     <div className="overlay" data-overlay></div>
@@ -36,7 +41,7 @@ export default function Home() {
         <div className="header-main">
           <div className="container">
             <a href="#" className="header-logo">
-              <img
+              <Image
                 src="/assets/images/logo/logo.svg"
                 alt="Anon's logo"
                 width={120}
@@ -53,22 +58,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="search-outline" suppressHydrationWarning></Icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="person-outline" suppressHydrationWarning></Icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="heart-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline" suppressHydrationWarning></ion-icon>
+                <Icon name="bag-handle-outline" suppressHydrationWarning></Icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -84,9 +89,9 @@ export default function Home() {
 
                 <div className="product-box">
                 <div style={{ padding: '2rem 0' }}>
-                  <a href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: 'var(--fs-8)', color: 'var(--sonic-silver)', marginBottom: '1.5rem', textDecoration: 'none' }}>
+                  <Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: 'var(--fs-8)', color: 'var(--sonic-silver)', marginBottom: '1.5rem', textDecoration: 'none' }}>
                     ← Back to products
-                  </a>
+                  </Link>
                   <div style={{ display: 'flex', gap: '2.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
                     {productImageHref !== "" && (
                       <div style={{ flexShrink: 0, borderRadius: 'var(--border-radius-md)', overflow: 'hidden', border: '1px solid var(--cultured)' }}>
@@ -124,5 +129,13 @@ export default function Home() {
         </div>
       </main>
     </>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <ProductContent />
+    </Suspense>
   );
 }

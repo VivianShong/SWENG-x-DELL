@@ -48,7 +48,7 @@ console.log("[Tracker] Loaded");
 
     function getProductById(id) {
       toReturn = null;
-      productsData.forEach((item, index) => {
+      productsData.forEach((item) => {
         if (item["id"] == parseInt(id)) {
           toReturn = item;
         }
@@ -157,10 +157,6 @@ console.log("[Tracker] Loaded");
 
       if (cartBtn) {
 
-        const pid = cartBtn.dataset.productId
-          ? parseInt(cartBtn.dataset.productId)
-          : null;
-
         const event = {
           event_time: new Date().toISOString(),
           event_type: "cart",
@@ -186,10 +182,6 @@ console.log("[Tracker] Loaded");
       const buyBtn = target.closest(".shopping-button-purchase");
 
       if (buyBtn) {
-
-        const pid = buyBtn.dataset.productId
-          ? parseInt(buyBtn.dataset.productId)
-          : null;
 
         const event = {
           event_time: new Date().toISOString(),
