@@ -54,6 +54,9 @@ export default function Home() {
     };
 
       useEffect(() => {
+        const stored = localStorage.getItem('recommendation_on');
+        if (stored !== null) setRecommendationOn(stored === 'true');
+
         (async function () {
           const res = await fetch("/data/items.json");
           const data = await res.json();
@@ -214,7 +217,10 @@ export default function Home() {
                     <input
                       type="checkbox"
                       checked={recommendationOn}
-                      onChange={() => setRecommendationOn((v) => !v)}
+                      onChange={() => setRecommendationOn((v) => {
+                        localStorage.setItem('recommendation_on', String(!v));
+                        return !v;
+                      })}
                       style={{ cursor: 'pointer' }}
                     />
                     Recommendation Mode {recommendationOn ? 'ON' : 'OFF'}
