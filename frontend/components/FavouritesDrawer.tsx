@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import { addToCart } from './CartDrawer'
 
 export type FavItem = {
@@ -114,7 +115,7 @@ export default function FavouritesDrawer({ open, onClose, isDark = false }: Prop
             favs.map(item => (
               <div key={item.id} style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', padding: '0.85rem 0', borderBottom: `1px solid ${border}` }}>
                 <a href={`/viewProduct?id=${item.id}`} style={{ flexShrink: 0 }}>
-                  <img src={item.imageSrc} alt={item.name} width={60} height={60}
+                  <Image src={item.imageSrc} alt={item.name} width={60} height={60}
                     style={{ borderRadius: 8, objectFit: 'cover', border: `1px solid ${itemBg}`, display: 'block' }} />
                 </a>
                 <div style={{ flex: 1, minWidth: 0 }}>

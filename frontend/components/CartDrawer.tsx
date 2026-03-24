@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 
 export type CartItem = {
   id: number
@@ -103,7 +104,7 @@ export default function CartDrawer({ open, onClose, isDark = false }: Props) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(event)
         })
-      } catch (_) {}
+      } catch {}
     }
 
     saveCart([])
@@ -175,7 +176,7 @@ export default function CartDrawer({ open, onClose, isDark = false }: Props) {
                 display: 'flex', gap: '0.75rem', alignItems: 'flex-start',
                 padding: '0.9rem 0', borderBottom: `1px solid ${border}`
               }}>
-                <img
+                <Image
                   src={item.imageSrc} alt={item.name}
                   width={64} height={64}
                   style={{ borderRadius: 8, objectFit: 'cover', border: `1px solid ${itemBg}`, flexShrink: 0 }}

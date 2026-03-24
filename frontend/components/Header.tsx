@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import CartDrawer, { getCart } from './CartDrawer'
 import FavouritesDrawer, { getFavourites } from './FavouritesDrawer'
 import ProfilePopover from './ProfilePopover'
@@ -54,7 +55,7 @@ export default function Header() {
         <div className="header-main">
           <div className="container">
             <Link href="/" className="header-logo">
-              <img src="/assets/images/logo/logo.svg" alt="Dell Tech Store logo" width={120} height={36} />
+              <Image src="/assets/images/logo/logo.svg" alt="Dell Tech Store logo" width={120} height={36} />
             </Link>
 
             <div className="header-search-container">
