@@ -14,6 +14,7 @@ export default function Home() {
     const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
     const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
     const [currentPage, setCurrentPage] = useState(1);
+    const [recommendationOn, setRecommendationOn] = useState(true);
     const ITEMS_PER_PAGE = 6;
 
     const categoryCodeOptions = ['all', ...Array.from(new Set(products.map((p) => p.category_code))).sort()];
@@ -28,16 +29,20 @@ export default function Home() {
       });
 
       filtered = [...filtered].sort((a, b) => {
-        // Boost: items matching the cluster's preferred category/brand surface first
-        if (boostPrefs) {
-          const aScore = (a.product_category === boostPrefs.productCategory ? 2 : 0)
-                       + (a.brand === boostPrefs.brand ? 1 : 0);
-          const bScore = (b.product_category === boostPrefs.productCategory ? 2 : 0)
-                       + (b.brand === boostPrefs.brand ? 1 : 0);
-          if (bScore !== aScore) return bScore - aScore;
+        if (recommendationOn) {
+          // Boost: items matching the cluster's preferred category/brand surface first
+          if (boostPrefs) {
+            const aScore = (a.product_category === boostPrefs.productCategory ? 2 : 0)
+                         + (a.brand === boostPrefs.brand ? 1 : 0);
+            const bScore = (b.product_category === boostPrefs.productCategory ? 2 : 0)
+                         + (b.brand === boostPrefs.brand ? 1 : 0);
+            if (bScore !== aScore) return bScore - aScore;
+          }
         }
-        // Secondary: user-selected sort, then cluster-recommended sort
-        const activeSortOrder = sortOrder !== 'default' ? sortOrder : boostPrefs?.sortOrder ?? 'default';
+        // Secondary: user-selected sort only (no cluster fallback when recommendation is off)
+        const activeSortOrder = recommendationOn
+          ? (sortOrder !== 'default' ? sortOrder : boostPrefs?.sortOrder ?? 'default')
+          : sortOrder;
         if (activeSortOrder === 'price-asc') return a.price - b.price;
         if (activeSortOrder === 'price-desc') return b.price - a.price;
         if (activeSortOrder === 'popularity') return (productPurchases[b.id] ?? 0) - (productPurchases[a.id] ?? 0);
@@ -111,7 +116,10 @@ export default function Home() {
 
       useEffect(() => {
         updateProducts();
-      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases]);
+      }, [products, viewCategory, viewCategoryCode, viewBrand, sortOrder, boostPrefs, productPurchases, recommendationOn]);
+
+      const visibleRecommendedProducts = recommendationOn ? recommendedProducts : [];
+
   return (
     <>
       <div className="overlay" data-overlay></div>
@@ -202,9 +210,18 @@ export default function Home() {
                       <option value="popularity">Popularity</option>
                     </select>
                   </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: 'var(--fs-8)', fontWeight: 'var(--weight-700)', color: '#111111' }}>
+                    <input
+                      type="checkbox"
+                      checked={recommendationOn}
+                      onChange={() => setRecommendationOn((v) => !v)}
+                      style={{ cursor: 'pointer' }}
+                    />
+                    Recommendation Mode {recommendationOn ? 'ON' : 'OFF'}
+                  </label>
                 </div>
 
-                {recommendedProducts.length > 0 && (
+                {visibleRecommendedProducts.length > 0 && (
                 <div style={{ marginBottom: '2rem' }}>
                   <h2 className="title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     Recommended for You

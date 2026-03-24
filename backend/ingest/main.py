@@ -30,6 +30,7 @@ class Event(BaseModel):
     product_category: Optional[str] = None
     # Extra interaction details (e.g. click metadata)
     interaction: Optional[Dict[str, Any]] = None
+    recommendation: Optional[str] = "off"
 
 
 app = FastAPI()
@@ -347,7 +348,14 @@ def get_summary(user_session: str):
                 "category_distribution": stats.get("category_distribution", {}),
                 "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
                 "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
-                "average_product_price": stats.get("average_product_price", 0)
+                "average_product_price": stats.get("average_product_price", 0),
+                "energy_joules_total": stats.get("energy_joules_total", 0),
+                "co2_grams_total": stats.get("co2_grams_total", 0),
+                "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
+                "estimated_energy_per_click_joules": stats.get("estimated_energy_per_click_joules", 0.05),
+                "estimated_co2_per_click_grams": stats.get("estimated_co2_per_click_grams", 0.0025),
+                "sustainability_history": stats.get("sustainability_history", [])
             },
             "last_updated": last_updated,
             "cache_latency_ms": round(redis_latency_ms, 2)
@@ -401,7 +409,14 @@ def get_sessions():
                     "category_distribution": stats.get("category_distribution", {}),
                     "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
                     "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
-                    "average_product_price": stats.get("average_product_price", 0)
+                    "average_product_price": stats.get("average_product_price", 0),
+                    "energy_joules_total": stats.get("energy_joules_total", 0),
+                    "co2_grams_total": stats.get("co2_grams_total", 0),
+                    "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                    "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
+                    "estimated_energy_per_click_joules": stats.get("estimated_energy_per_click_joules", 0.05),
+                    "estimated_co2_per_click_grams": stats.get("estimated_co2_per_click_grams", 0.0025),
+                    "sustainability_history": stats.get("sustainability_history", [])
                 },
                 "last_updated": last_updated
             })
