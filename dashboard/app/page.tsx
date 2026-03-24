@@ -2,51 +2,60 @@
 
 import { useEffect, useState } from "react";
 
+interface UserStats {
+  total_events: number;
+  average_product_price: number;
+  high_value_products_viewed: number;
+  brand_distribution: Record<string, number>;
+}
+
+interface UserSession {
+  personas: string[];
+  cluster_id?: number | null;
+  statistics: UserStats;
+}
+
+interface User {
+  user_id: string | number;
+  sessions: UserSession[] | null;
+}
+
 export default function Dashboard() {
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
-  const [personas, setPersonas] = useState([]);
-  const [totalEvents, setTotalEvents] = useState(0);
-  const [highValueProductsViewed, setHighValueProductsViewed] = useState(0);
-  const [averagePrice, setAveragePrice] = useState(0);
-  const [brandDistribution, setBrandDistribution] = useState({});
-  const [clusterId, setClusterId] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
 
-  const fetchSessions = async () => {
-    const res = await fetch("http://localhost:8010/sessions");
-    const data = await res.json();
-    const sorted = [...(data["users"] ?? [])].sort((a, b) => a["user_id"] - b["user_id"]);
-    setUsers(sorted);
-    setTotalUsers(data["total_users"]);
-  };
-
   useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const res = await fetch("http://localhost:8010/sessions");
+        const data = await res.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sorted = [...(data["users"] ?? [])].sort((a: any, b: any) => Number(a["user_id"]) - Number(b["user_id"]));
+        setUsers(sorted);
+        setTotalUsers(data["total_users"]);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+
     fetchSessions();
     const interval = setInterval(fetchSessions, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    if (users.length > 0 && viewedUser === "") setViewedUser(users[0]["user_id"]);
-  }, [users]);
+  const effectiveViewedUser = viewedUser || (users.length > 0 ? String(users[0].user_id) : "");
+  
+  const currentUser = users.find((u) => String(u.user_id) === effectiveViewedUser);
+  const currentSession = currentUser?.sessions && currentUser.sessions.length > 0 ? currentUser.sessions[0] : null;
 
-  useEffect(() => {
-    if (viewedUser != "") {
-      var data: any = {};
-      users.forEach((value) => {
-        if (value["user_id"] == viewedUser) data = value;
-      });
-      if (!data["sessions"]) return;
-      setPersonas(data["sessions"][0]["personas"]);
-      setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
-      setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
-      setHighValueProductsViewed(data["sessions"][0]["statistics"]["high_value_products_viewed"]);
-      setBrandDistribution(data["sessions"][0]["statistics"]["brand_distribution"]);
-      setClusterId(data["sessions"][0]["cluster_id"] ?? null);
-    }
-  }, [viewedUser, users]);
+  const personas = currentSession?.personas ?? [];
+  const totalEvents = currentSession?.statistics?.total_events ?? 0;
+  const averagePrice = currentSession?.statistics?.average_product_price ?? 0;
+  const highValueProductsViewed = currentSession?.statistics?.high_value_products_viewed ?? 0;
+  const brandDistribution = currentSession?.statistics?.brand_distribution ?? {};
+  const clusterId = currentSession?.cluster_id ?? null;
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setViewedUser(event.target.value);
@@ -54,9 +63,6 @@ export default function Dashboard() {
 
   return (
     <>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-
       <style>{`
         * { font-family: 'Inter', sans-serif; }
         body { background-color: #f5f7fa; color: #1a1a2e; }
@@ -311,9 +317,9 @@ export default function Dashboard() {
         {/* User Selector */}
         <div className="user-select-wrapper">
           <span className="user-select-label">👤 Select User</span>
-          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection">
+          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection" value={effectiveViewedUser}>
             {users.map((item, key) => (
-              <option key={key} value={item["user_id"]}>{item["user_id"]}</option>
+              <option key={key} value={item.user_id}>{item.user_id}</option>
             ))}
           </select>
           <span style={{ color: '#a0aab4', fontSize: '0.85rem' }}>{totalUsers} users total</span>
@@ -369,7 +375,7 @@ export default function Dashboard() {
 
         {/* Personas */}
         <div className="section-card">
-          <div className="section-title">User - {viewedUser}'s Personas</div>
+          <div className="section-title">User - {effectiveViewedUser}&apos;s Personas</div>
           <div className="section-divider"></div>
           <div>
             {personas.length > 0

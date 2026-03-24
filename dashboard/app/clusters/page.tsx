@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 const API_BASE = "http://localhost:8010";
 
@@ -85,9 +86,6 @@ export default function ClustersPage() {
 
   return (
     <>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-
       <style>{`
         * { font-family: 'Inter', sans-serif; }
         body { background-color: #f5f7fa; color: #1a1a2e; }
@@ -160,7 +158,7 @@ export default function ClustersPage() {
           <span className="dell-logo-dot">D</span>
           Dell User Context Engine
         </div>
-        <a className="back-link" href="/">← Back to Dashboard</a>
+        <Link className="back-link" href="/">← Back to Dashboard</Link>
       </nav>
 
       <div className="dashboard-wrapper">
@@ -292,7 +290,7 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
 
   // Modal state
   const [renameClusterId, setRenameClusterId] = useState<number | null>(null);
-  const [clusterSummary, setSummary] = useState<any>();
+  const [clusterSummary, setSummary] = useState<ClusterSummary | null>(null);
   const [modalName, setModalName] = useState("");
   const [modalFilters, setModalFilters] = useState<ClusterFilters>(DEFAULT_FILTERS);
   const [modalSaving, setModalSaving] = useState(false);
@@ -342,7 +340,7 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
     }
   }
 
-  function toggleRename(id: number, summary: any) {
+  function toggleRename(id: number, summary: ClusterSummary) {
     const existing = data.cluster_filters?.[String(id)] ?? DEFAULT_FILTERS;
     setRenameClusterId(id);
     setSummary(summary);
