@@ -324,8 +324,12 @@ def upsert_user_features(conn, events: list) -> None:
         category = event.get("category_code") or ""
         description = (event.get("product_details") or {}).get("description", "").lower()
 
-        agg["total_events"] += 1
-        agg["total_price"] += price
+        # Exclude non-product interaction events from clustering features so that
+        # page_load / pagination counts don't skew total_events or avg_price.
+        NON_PRODUCT_EVENT_TYPES = {"page_load", "pagination"}
+        if event_type not in NON_PRODUCT_EVENT_TYPES:
+            agg["total_events"] += 1
+            agg["total_price"] += price
 
         is_purchase = event_type in ("purchase", "buy")
 

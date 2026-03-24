@@ -53,9 +53,29 @@ export default function Home() {
       setCurrentPage(1);
     };
 
+    const sendEnergyEvent = (eventType: string) => {
+      const userId = localStorage.getItem('user_id');
+      const userSession = localStorage.getItem('user_session');
+      if (!userId || !userSession) return;
+      const recOn = localStorage.getItem('recommendation_on');
+      fetch('http://localhost:8010/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_type: eventType,
+          user_id: parseInt(userId),
+          user_session: userSession,
+          event_time: new Date().toISOString(),
+          recommendation: recOn === 'false' ? 'off' : 'on',
+        }),
+      }).catch(() => {});
+    };
+
       useEffect(() => {
         const stored = localStorage.getItem('recommendation_on');
         if (stored !== null) setRecommendationOn(stored === 'true');
+
+        sendEnergyEvent('page_load');
 
         (async function () {
           const res = await fetch("/data/items.json");
@@ -343,7 +363,7 @@ export default function Home() {
                 return (
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.4rem', padding: '2rem 0 1rem' }}>
                     <button
-                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      onClick={() => { setCurrentPage(p => Math.max(1, p - 1)); sendEnergyEvent('pagination'); }}
                       disabled={currentPage === 1}
                       style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === 1 ? 'var(--cultured)' : 'var(--white)', color: currentPage === 1 ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === 1 ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
                     >
@@ -353,7 +373,7 @@ export default function Home() {
                     {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                       <button
                         key={page}
-                        onClick={() => setCurrentPage(page)}
+                        onClick={() => { setCurrentPage(page); sendEnergyEvent('pagination'); }}
                         style={{ padding: '6px 12px', borderRadius: 'var(--border-radius-sm)', border: '1px solid', borderColor: page === currentPage ? '#0076CE' : 'var(--cultured)', background: page === currentPage ? '#0076CE' : 'var(--white)', color: page === currentPage ? '#fff' : 'var(--eerie-black)', cursor: 'pointer', fontWeight: page === currentPage ? 'var(--weight-600)' : 'var(--weight-400)', fontSize: 'var(--fs-8)', minWidth: 36 }}
                       >
                         {page}
@@ -361,7 +381,7 @@ export default function Home() {
                     ))}
 
                     <button
-                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                      onClick={() => { setCurrentPage(p => Math.min(totalPages, p + 1)); sendEnergyEvent('pagination'); }}
                       disabled={currentPage === totalPages}
                       style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === totalPages ? 'var(--cultured)' : 'var(--white)', color: currentPage === totalPages ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === totalPages ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
                     >
