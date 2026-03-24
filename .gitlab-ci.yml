@@ -1,34 +1,83 @@
 image: python:3.9
 
+default:
+  tags:
+    - docker
+
 stages:
   - test
 
 backend_tests:
   stage: test
-
   services:
     - name: redis:7
       alias: redis
-
-  tags:
-    - docker
-
   variables:
     REDIS_HOST: redis
-
   script:
     - cd backend
     - pip install -r requirements.txt
-    # Run only unit tests (skip integration tests that need full Docker stack)
-    - python -m pytest --junitxml=report.xml -m "not integration" tests/
+    - set +e
+    - python -m pytest --junitxml=report.xml -m "not integration" tests/ > pytest.log 2>&1
+    - TEST_EXIT=$?
+    - cat pytest.log
+    - if [ $TEST_EXIT -ne 0 ]; then exit $TEST_EXIT; fi
   
   artifacts:
     when: always
     reports:
       junit: backend/report.xml
+    paths:
+      - backend/report.xml
+      - backend/pytest.log
+    expire_in: 1 week
   
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
       changes:
         - backend/**/*
     - if: $CI_COMMIT_BRANCH
+
+frontend_check:
+  stage: test
+  image: node:20
+  script:
+    - cd frontend
+    - npm ci
+    - npm run lint > lint.log 2>&1 || (cat lint.log && exit 1)
+    - cat lint.log
+    - npm run build > build.log 2>&1 || (cat build.log && exit 1)
+    - cat build.log
+
+  artifacts:
+    when: always
+    paths:
+      - frontend/lint.log
+      - frontend/build.log
+    expire_in: 1 week
+
+  rules:
+    - changes:
+        - frontend/**/*
+
+dashboard_check:
+  stage: test
+  image: node:20
+  script:
+    - cd dashboard
+    - npm ci
+    - npm run lint > lint.log 2>&1
+    - cat lint.log
+    - npm run build > build.log 2>&1
+    - cat build.log
+
+  artifacts:
+    when: always
+    paths:
+      - dashboard/lint.log
+      - dashboard/build.log
+    expire_in: 1 week
+
+  rules:
+    - changes:
+        - dashboard/**/*
