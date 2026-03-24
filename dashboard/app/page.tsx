@@ -1,6 +1,130 @@
 "use client"
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+type HistoryPoint = {
+  time: string;
+  energy: number;
+  co2: number;
+  total_events: number;
+  recommendation_on_clicks: number;
+  recommendation_off_clicks: number;
+};
+
+function MiniLineChart({
+  title,
+  data,
+  energyColor = "#0076CE",
+  co2Color = "#22c55e"
+}: {
+  title: string;
+  data: HistoryPoint[];
+  energyColor?: string;
+  co2Color?: string;
+}) {
+  const width = 900;
+  const height = 340;
+  const padding = 60;
+
+  const safeData =
+    data.length > 0
+      ? data
+      : [
+          {
+            time: "00:00",
+            energy: 0,
+            co2: 0,
+            total_events: 0,
+            recommendation_on_clicks: 0,
+            recommendation_off_clicks: 0
+          }
+        ];
+
+  const maxValue = Math.max(
+    ...safeData.map((d) => Math.max(Number(d.energy || 0), Number(d.co2 || 0))),
+    1
+  );
+
+  const xFor = (index: number) => {
+    if (safeData.length === 1) return padding;
+    return padding + (index * (width - padding * 2)) / (safeData.length - 1);
+  };
+
+  const yFor = (value: number) => {
+    return height - padding - (value / maxValue) * (height - padding * 2);
+  };
+
+  const energyPath = safeData
+    .map((d, i) => `${i === 0 ? "M" : "L"} ${xFor(i)} ${yFor(Number(d.energy || 0))}`)
+    .join(" ");
+
+  const co2Path = safeData
+    .map((d, i) => `${i === 0 ? "M" : "L"} ${xFor(i)} ${yFor(Number(d.co2 || 0))}`)
+    .join(" ");
+
+  const yTicks = 5;
+  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue / yTicks) * i);
+
+  const labelStep =
+    safeData.length > 18 ? 4 : safeData.length > 10 ? 2 : 1;
+
+  return (
+    <div className="section-card">
+      <div className="section-title">{title}</div>
+      <div className="section-divider"></div>
+
+      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#4a5568", marginBottom: "10px" }}>
+        Trend of estimated Energy and CO₂ over time
+      </div>
+
+      <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: "#4a5568" }}>
+        <span>
+          <span style={{ display: "inline-block", width: 12, height: 12, background: energyColor, borderRadius: 999, marginRight: 8 }}></span>
+          Energy (J)
+        </span>
+        <span>
+          <span style={{ display: "inline-block", width: 12, height: 12, background: co2Color, borderRadius: 999, marginRight: 8 }}></span>
+          CO₂ (g)
+        </span>
+      </div>
+
+      <div style={{ overflowX: "auto" }}>
+        <svg width={width} height={height} style={{ width: "100%", minWidth: 700, background: "#f8fafc", borderRadius: 12 }}>
+          {tickValues.map((tick, i) => {
+            const y = yFor(tick);
+            return (
+              <g key={`tick-${i}`}>
+                <line x1={padding} y1={y} x2={width - padding} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                <text x={padding - 10} y={y + 4} textAnchor="end" fontSize="11" fill="#8a97a8">{tick.toFixed(2)}</text>
+              </g>
+            );
+          })}
+
+          <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#b8c4d6" strokeWidth="1.5" />
+          <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="#b8c4d6" strokeWidth="1.5" />
+
+          <path d={energyPath} fill="none" stroke={energyColor} strokeWidth="3" />
+          <path d={co2Path} fill="none" stroke={co2Color} strokeWidth="3" />
+
+          {safeData.map((d, i) => (
+            <g key={`point-${i}`}>
+              <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />
+              <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />
+              {i % labelStep === 0 && (
+                <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill="#8a97a8" transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
+                  {d.time}
+                </text>
+              )}
+            </g>
+          ))}
+
+          <text x={width / 2} y={height - 1} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568">Time</text>
+          <text x={18} y={height / 2} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568" transform={`rotate(-90 18 ${height / 2})`}>Energy / CO₂</text>
+        </svg>
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const [users, setUsers] = useState<any[]>([]);
@@ -12,6 +136,11 @@ export default function Dashboard() {
   const [averagePrice, setAveragePrice] = useState(0);
   const [brandDistribution, setBrandDistribution] = useState({});
   const [clusterId, setClusterId] = useState<number | null>(null);
+  const [energyTotal, setEnergyTotal] = useState(0);
+  const [co2Total, setCo2Total] = useState(0);
+  const [recommendationOnClicks, setRecommendationOnClicks] = useState(0);
+  const [recommendationOffClicks, setRecommendationOffClicks] = useState(0);
+  const [selectedHistory, setSelectedHistory] = useState<HistoryPoint[]>([]);
   const [showModal, setShowModal] = useState(false);
 
   const fetchSessions = async () => {
@@ -39,14 +168,56 @@ export default function Dashboard() {
         if (value["user_id"] == viewedUser) data = value;
       });
       if (!data["sessions"]) return;
-      setPersonas(data["sessions"][0]["personas"]);
-      setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
-      setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
-      setHighValueProductsViewed(data["sessions"][0]["statistics"]["high_value_products_viewed"]);
-      setBrandDistribution(data["sessions"][0]["statistics"]["brand_distribution"]);
-      setClusterId(data["sessions"][0]["cluster_id"] ?? null);
+      const session = data["sessions"][0];
+      const stats = session["statistics"] || {};
+      setPersonas(session["personas"]);
+      setTotalEvents(stats["total_events"]);
+      setAveragePrice(stats["average_product_price"]);
+      setHighValueProductsViewed(stats["high_value_products_viewed"]);
+      setBrandDistribution(stats["brand_distribution"]);
+      setClusterId(session["cluster_id"] ?? null);
+      setEnergyTotal(stats["energy_joules_total"] || 0);
+      setCo2Total(stats["co2_grams_total"] || 0);
+      setRecommendationOnClicks(stats["recommendation_on_clicks"] || 0);
+      setRecommendationOffClicks(stats["recommendation_off_clicks"] || 0);
+      setSelectedHistory(stats["sustainability_history"] || []);
     }
   }, [viewedUser, users]);
+
+  const allUsersHistory = useMemo(() => {
+    const byTime: Record<string, HistoryPoint> = {};
+    users.forEach((user) => {
+      (user.sessions || []).forEach((session: any) => {
+        const history = session?.statistics?.sustainability_history || [];
+        history.forEach((point: HistoryPoint) => {
+          if (!byTime[point.time]) {
+            byTime[point.time] = { time: point.time, energy: 0, co2: 0, total_events: 0, recommendation_on_clicks: 0, recommendation_off_clicks: 0 };
+          }
+          byTime[point.time].energy += Number(point.energy || 0);
+          byTime[point.time].co2 += Number(point.co2 || 0);
+          byTime[point.time].total_events += Number(point.total_events || 0);
+          byTime[point.time].recommendation_on_clicks += Number(point.recommendation_on_clicks || 0);
+          byTime[point.time].recommendation_off_clicks += Number(point.recommendation_off_clicks || 0);
+        });
+      });
+    });
+    return Object.values(byTime).sort((a, b) => a.time.localeCompare(b.time));
+  }, [users]);
+
+  const allUsersTotals = useMemo(() => {
+    let events = 0, energy = 0, co2 = 0, recOn = 0, recOff = 0;
+    users.forEach((user) => {
+      (user.sessions || []).forEach((session: any) => {
+        const stats = session?.statistics || {};
+        events += Number(stats.total_events || 0);
+        energy += Number(stats.energy_joules_total || 0);
+        co2 += Number(stats.co2_grams_total || 0);
+        recOn += Number(stats.recommendation_on_clicks || 0);
+        recOff += Number(stats.recommendation_off_clicks || 0);
+      });
+    });
+    return { events, energy, co2, recOn, recOff };
+  }, [users]);
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setViewedUser(event.target.value);
@@ -319,6 +490,48 @@ export default function Dashboard() {
           <span style={{ color: '#a0aab4', fontSize: '0.85rem' }}>{totalUsers} users total</span>
         </div>
 
+        {/* All Users Summary */}
+        <div className="section-card">
+          <div className="section-title">🌍 All Users Summary</div>
+          <div className="section-divider"></div>
+          <div className="row g-4">
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">📊</div>
+                <div className="stat-card-label">All User Clicks</div>
+                <div className="stat-card-value">{allUsersTotals.events}</div>
+                <div className="stat-card-sub">Combined interactions</div>
+              </div>
+            </div>
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">⚡</div>
+                <div className="stat-card-label">All User Energy</div>
+                <div className="stat-card-value">{allUsersTotals.energy.toFixed(2)} J</div>
+                <div className="stat-card-sub">Estimated total energy</div>
+              </div>
+            </div>
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">🌿</div>
+                <div className="stat-card-label">All User CO₂</div>
+                <div className="stat-card-value">{allUsersTotals.co2.toFixed(3)} g</div>
+                <div className="stat-card-sub">Estimated emissions</div>
+              </div>
+            </div>
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">🔀</div>
+                <div className="stat-card-label">Rec ON / OFF</div>
+                <div className="stat-card-value">{allUsersTotals.recOn} / {allUsersTotals.recOff}</div>
+                <div className="stat-card-sub">Comparison across all users</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <MiniLineChart title="📈 All Users Energy & CO₂ Trend Over Time" data={allUsersHistory} />
+
         {/* Stat Cards */}
         <div className="row g-4 mb-4">
           <div className="col-md-3">
@@ -355,7 +568,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Cluster ID card */}
+        {/* Cluster ID + Energy cards */}
         <div className="row g-4 mb-4">
           <div className="col-md-3">
             <div className="stat-card">
@@ -365,7 +578,41 @@ export default function Dashboard() {
               <div className="stat-card-sub">K-means segment</div>
             </div>
           </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">⚡</div>
+              <div className="stat-card-label">Energy</div>
+              <div className="stat-card-value">{energyTotal.toFixed(2)} J</div>
+              <div className="stat-card-sub">Selected user estimate</div>
+            </div>
+          </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">🌍</div>
+              <div className="stat-card-label">CO₂</div>
+              <div className="stat-card-value">{co2Total.toFixed(3)} g</div>
+              <div className="stat-card-sub">Selected user emissions</div>
+            </div>
+          </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">✅</div>
+              <div className="stat-card-label">Rec ON Clicks</div>
+              <div className="stat-card-value">{recommendationOnClicks}</div>
+              <div className="stat-card-sub">Recommendation enabled</div>
+            </div>
+          </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">⛔</div>
+              <div className="stat-card-label">Rec OFF Clicks</div>
+              <div className="stat-card-value">{recommendationOffClicks}</div>
+              <div className="stat-card-sub">Recommendation disabled</div>
+            </div>
+          </div>
         </div>
+
+        <MiniLineChart title={`📈 User ${viewedUser} Energy & CO₂ Trend Over Time`} data={selectedHistory} />
 
         {/* Personas */}
         <div className="section-card">
