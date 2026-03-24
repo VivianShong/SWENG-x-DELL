@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+from datetime import datetime
 
 import psycopg2
 import redis
@@ -16,21 +17,15 @@ import clustering
 from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, load_recommendation_rules, upsert_user_features
 from rules_engine import RulesEngine
 
-DEDUP_TTL_SECONDS = 86400  # 24 hours
-
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
 
+DEDUP_TTL_SECONDS = 86400  # 24 hours
 BATCH_SIZE = 50
 BATCH_TIMEOUT_SECS = 5
-
-# ---------------------------------------------------------------------------
-# Connections
-# ---------------------------------------------------------------------------
 
 rules_engine = RulesEngine()
 
@@ -38,7 +33,8 @@ redis_host = os.getenv("REDIS_HOST", "localhost")
 redis_password = os.getenv("REDIS_PASSWORD") or None
 redis_port = int(os.getenv("REDIS_PORT", "6379"))
 
-logger.info("Connecting to Redis at %s:%s", redis_host, redis_port)
+logger.info(f"Connecting to Redis at {redis_host}:{redis_port}")
+
 redis_client = None
 for attempt in range(1, 6):
     try:
@@ -59,7 +55,8 @@ for attempt in range(1, 6):
             raise RuntimeError("Failed to connect to Redis after 5 attempts") from exc
 
 kafka_server = os.getenv("KAFKA_BOOTSTRAP_SERVER", "kafka:9092")
-logger.info("Connecting to Kafka at %s", kafka_server)
+logger.info(f"Connecting to Kafka at {kafka_server}")
+
 consumer = None
 for attempt in range(1, 11):
     try:
@@ -311,16 +308,33 @@ def is_duplicate(fingerprint: str) -> bool:
     return was_set is None
 
 
+def minute_bucket(timestamp_str: str) -> str:
+    try:
+        dt = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+    except Exception:
+        dt = datetime.utcnow()
+    return dt.strftime("%H:%M")
+
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
-    """Incrementally update user stats in Redis, including weighted category interest."""
     try:
         redis_key = f"user:{user_session}"
         existing_raw = redis_client.hget(redis_key, "stats")
         stats = json.loads(existing_raw) if existing_raw else _build_empty_stats(event.get("user_id"))
 
-        # Ensure category_interest exists for older Redis entries
+        AVG_ENERGY_PER_CLICK_JOULES = 0.05
+        CO2_GRAMS_PER_CLICK = 0.0025
+
+        # Ensure fields added by energy tracking exist for older Redis entries
         if "category_interest" not in stats:
             stats["category_interest"] = {}
+        if "energy_joules_total" not in stats:
+            stats["energy_joules_total"] = 0
+            stats["co2_grams_total"] = 0
+            stats["recommendation_on_clicks"] = 0
+            stats["recommendation_off_clicks"] = 0
+            stats["estimated_energy_per_click_joules"] = AVG_ENERGY_PER_CLICK_JOULES
+            stats["estimated_co2_per_click_grams"] = CO2_GRAMS_PER_CLICK
+            stats["sustainability_history"] = []
 
         event_type = event.get("event_type", "view")
         weight = EVENT_WEIGHTS.get(event_type, 1)
@@ -328,16 +342,16 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         stats["total_events"] += 1
         stats["event_count"] = stats["total_events"]
 
-        brand = (event.get("brand") or "unknown").lower()
+        brand = event.get("brand", "unknown")
         stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
         if brand == "dell":
             stats["dell_clicks"] = stats.get("dell_clicks", 0) + 1
 
-        category = event.get("category_code") or "unknown"
+        category = event.get("category_code", "unknown")
         stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
         stats["category_interest"][category] = stats["category_interest"].get(category, 0) + weight
 
-        price = event.get("price") or 0
+        price = event.get("price", 0) or 0
         stats["total_product_value_viewed"] += price
         if price > 2000:
             stats["high_value_products_viewed"] += 1
@@ -347,10 +361,40 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         if "gaming" in description or "gaming" in category.lower():
             stats["gaming_clicks"] = stats.get("gaming_clicks", 0) + 1
 
+        recommendation = (event.get("recommendation") or "off").lower()
+        if recommendation == "on":
+            stats["recommendation_on_clicks"] += 1
+        else:
+            stats["recommendation_off_clicks"] += 1
+
+        stats["energy_joules_total"] += AVG_ENERGY_PER_CLICK_JOULES
+        stats["co2_grams_total"] += CO2_GRAMS_PER_CLICK
+
         stats["average_product_price"] = (
             stats["total_product_value_viewed"] / stats["total_events"]
             if stats["total_events"] > 0 else 0
         )
+
+        bucket = minute_bucket(event.get("event_time", ""))
+        history = stats.get("sustainability_history", [])
+
+        if history and history[-1]["time"] == bucket:
+            history[-1]["energy"] = round(stats["energy_joules_total"], 4)
+            history[-1]["co2"] = round(stats["co2_grams_total"], 4)
+            history[-1]["total_events"] = stats["total_events"]
+            history[-1]["recommendation_on_clicks"] = stats["recommendation_on_clicks"]
+            history[-1]["recommendation_off_clicks"] = stats["recommendation_off_clicks"]
+        else:
+            history.append({
+                "time": bucket,
+                "energy": round(stats["energy_joules_total"], 4),
+                "co2": round(stats["co2_grams_total"], 4),
+                "total_events": stats["total_events"],
+                "recommendation_on_clicks": stats["recommendation_on_clicks"],
+                "recommendation_off_clicks": stats["recommendation_off_clicks"]
+            })
+
+        stats["sustainability_history"] = history[-40:]
 
         redis_client.hset(redis_key, mapping={
             "personas": json.dumps(list(personas)),
@@ -360,19 +404,18 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         })
 
         logger.info(
-            "Updated Redis for session %s: %d events, personas: %s",
-            user_session, stats["total_events"], personas,
+            f"Updated stats for session {user_session}: "
+            f"{stats['total_events']} events, "
+            f"{stats['energy_joules_total']:.4f} J, "
+            f"{stats['co2_grams_total']:.4f} g CO2, personas: {personas}"
         )
-    except Exception as exc:
-        logger.error("Failed to update Redis for session %s: %s", user_session, exc)
-
+    except Exception as e:
+        logger.error(f"Failed to update stats in Redis: {e}")
 
 def process_event_in_redis(event: dict) -> None:
-    """Process a single event: update Redis stats and identify personas."""
     try:
         event_time_str = event.get("event_time")
         if event_time_str:
-            from datetime import datetime
             try:
                 event_time = datetime.fromisoformat(event_time_str.replace('Z', '+00:00'))
                 latency_ms = (datetime.now(event_time.tzinfo) - event_time).total_seconds() * 1000
@@ -527,9 +570,7 @@ def flush_batch(batch: list) -> None:
 # ---------------------------------------------------------------------------
 
 def main():
-    """Main consumer loop with timeout-based batching."""
-    logger.info("Rules engine started — listening for events (batch=%d, timeout=%ds)...",
-                BATCH_SIZE, BATCH_TIMEOUT_SECS)
+    logger.info("Rules engine started - listening for events...")
 
     batch: list = []
     last_flush = time.time()
