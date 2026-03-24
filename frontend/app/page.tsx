@@ -2,7 +2,32 @@
 
 import Image from "next/image";
 import Icon from "@/components/Icon";
+import Header from "@/components/Header";
 import { useEffect, useState, useMemo } from "react";
+// Deterministic rating 3.0–5.0 in 0.5 steps, seeded by product id
+function getProductRating(id: number): number {
+  const hash = Math.abs((id * 2654435761) & 0xffffffff);
+  return 3.0 + (hash % 5) * 0.5; // 3.0 | 3.5 | 4.0 | 4.5 | 5.0
+}
+
+function StarRating({ id }: { id: number }) {
+  const rating = getProductRating(id);
+  const full = Math.floor(rating);
+  const half = rating % 1 === 0.5;
+  const empty = 5 - full - (half ? 1 : 0);
+  return (
+    <div className="showcase-rating">
+      {Array.from({ length: full }).map((_, i) => (
+        <Icon key={`f${i}`} name="star" suppressHydrationWarning style={{ color: '#f5a623' }}></Icon>
+      ))}
+      {half && <Icon name="star-half" suppressHydrationWarning style={{ color: '#f5a623' }}></Icon>}
+      {Array.from({ length: empty }).map((_, i) => (
+        <Icon key={`e${i}`} name="star-outline" suppressHydrationWarning style={{ color: '#f5a623' }}></Icon>
+      ))}
+      <span style={{ fontSize: 'var(--fs-10)', color: 'var(--sonic-silver)', marginLeft: 4 }}>{rating.toFixed(1)}</span>
+    </div>
+  );
+}
 
 interface Product {
   id: number;
@@ -22,7 +47,7 @@ export default function Home() {
     const [viewCategoryCode, setViewCategoryCode] = useState('all');
     const [viewBrand, setViewBrand] = useState('all');
     const [sortOrder, setSortOrder] = useState('default');
-    const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; brand: string; sortOrder: string } | null>(null);
+    const [boostPrefs, setBoostPrefs] = useState<{ productCategory: string; categoryCode: string; brand: string; sortOrder: string } | null>(null);
     const [productPurchases, setProductPurchases] = useState<Record<number, number>>({});
     const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([]);
     const [currentPage, setCurrentPage] = useState(1);
@@ -45,9 +70,11 @@ export default function Home() {
           // Boost: items matching the cluster's preferred category/brand surface first
           if (boostPrefs) {
             const aScore = (a.product_category === boostPrefs.productCategory ? 2 : 0)
-                         + (a.brand === boostPrefs.brand ? 1 : 0);
+                         + (a.category_code === boostPrefs.categoryCode && boostPrefs.categoryCode !== 'all' ? 2 : 0)
+                         + (a.brand === boostPrefs.brand && boostPrefs.brand !== 'all' ? 1 : 0);
             const bScore = (b.product_category === boostPrefs.productCategory ? 2 : 0)
-                         + (b.brand === boostPrefs.brand ? 1 : 0);
+                         + (b.category_code === boostPrefs.categoryCode && boostPrefs.categoryCode !== 'all' ? 2 : 0)
+                         + (b.brand === boostPrefs.brand && boostPrefs.brand !== 'all' ? 1 : 0);
             if (bScore !== aScore) return bScore - aScore;
           }
         }
@@ -127,6 +154,7 @@ export default function Home() {
             if (!filters) return;
             setBoostPrefs({
               productCategory: filters.productCategory ?? "all",
+              categoryCode: filters.categoryCode ?? "all",
               brand: filters.brand ?? "all",
               sortOrder: filters.sortOrder ?? "default",
             });
@@ -162,50 +190,16 @@ export default function Home() {
     <>
       <div className="overlay" data-overlay></div>
 
-      {/* HEADER */}
-      <header>
-        <div className="header-main">
-          <div className="container">
-            <a href="#" className="header-logo">
-              <Image
-                src="/assets/images/logo/logo.svg"
-                alt="Anon's logo"
-                width={120}
-                height={36}
-              />
-            </a>
+      <Header />
 
-            <div className="header-search-container">
-              <input
-                type="search"
-                name="search"
-                className="search-field"
-                placeholder="Enter your product name..."
-              />
-
-              <button className="search-btn">
-                <Icon name="search-outline" suppressHydrationWarning></Icon>
-              </button>
-            </div>
-
-            <div className="header-user-actions">
-              <button className="action-btn">
-                <Icon name="person-outline" suppressHydrationWarning></Icon>
-              </button>
-
-              <button className="action-btn">
-                <Icon name="heart-outline" suppressHydrationWarning></Icon>
-                <span className="count">0</span>
-              </button>
-
-              <button className="action-btn">
-                <Icon name="bag-handle-outline" suppressHydrationWarning></Icon>
-                <span className="count">0</span>
-              </button>
-            </div>
-          </div>
+      {/* HERO */}
+      <div className="store-hero">
+        <div className="store-hero-text">
+          <h1>DELL Tech Store</h1>
+          <p>Laptops, desktops, monitors &amp; more - built for every need!</p>
         </div>
-      </header>
+        <span className="store-hero-badge">⚡ Free shipping on orders over €500</span>
+      </div>
 
       {/* MAIN */}
       <main>
@@ -213,12 +207,7 @@ export default function Home() {
           <div className="container">
             <div className="product-box">
               <div className="product-main">
-                <div style={{
-                  display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center',
-                  marginBottom: '1.5rem', padding: '0.75rem 1rem',
-                  background: 'var(--cultured)', borderRadius: 'var(--border-radius-md)',
-                  border: '1px solid #e0e0e0'
-                }}>
+                <div className="filter-bar">
                   {([
                     { label: 'Category', value: viewCategory, setter: setViewCategory, options: categories },
                     { label: 'Type', value: viewCategoryCode, setter: setViewCategoryCode, options: categoryCodeOptions },
@@ -272,8 +261,8 @@ export default function Home() {
                   </h2>
                   <div className="product-grid">
                     {recommendedProducts.map((item, key) => (
-                      <div className="showcase" key={key} id={`rec-${item["id"]}`} style={{ position: 'relative' }}>
-                        <div className="showcase-banner" style={{position: 'relative', width: 300, height: 300}}>
+                      <a className="showcase showcase-card" href={"viewProduct?id=" + item["id"]} key={key} id={`rec-${item["id"]}`} style={{ position: 'relative' }}>
+                        <div className="showcase-banner" style={{ position: 'relative', width: 300, height: 300 }}>
                           <span className="showcase-badge" style={{ background: '#0076CE', color: '#fff', fontSize: 'var(--fs-11)', fontWeight: 'var(--weight-600)', padding: '3px 10px', borderRadius: 'var(--border-radius-sm)', position: 'absolute', top: 12, left: 12, zIndex: 3, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                             Recommended
                           </span>
@@ -281,9 +270,9 @@ export default function Home() {
                           <Image src={item["imageSrc"]} alt={item["name"]} className="product-img hover !object-contain absolute top-0 left-0 transition-opacity duration-300 opacity-0 hover:opacity-100" fill />
                         </div>
                         <div className="showcase-content">
-                          <a href={"viewProduct?id=" + item["id"]} className="showcase-category" style={{ textTransform: 'capitalize' }}>{item["product_category"]}</a>
+                          <span className="showcase-category" style={{ textTransform: 'capitalize' }}>{item["product_category"]}</span>
                           <h3>
-                            <a href={"viewProduct?id=" + item["id"]} className="showcase-title">{item["name"]}</a>
+                            <span className="showcase-title">{item["name"]}</span>
                           </h3>
                           <div className="price-box">
                             <p className="price">€{item["price"]}</p>
@@ -296,7 +285,7 @@ export default function Home() {
                             )}
                           </div>
                         </div>
-                      </div>
+                    </a>
                     ))}
                   </div>
                   <h2 className="title" style={{ marginTop: '2rem' }}>All Products</h2>
@@ -305,7 +294,7 @@ export default function Home() {
 
               <div className="product-grid">
                 { displayedProducts.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((item, key) => (
-                  <div className="showcase" key={key} id={`${item["id"]}`}>
+                  <a className="showcase showcase-card" href={"viewProduct?id="+item["id"]} key={key} id={`${item["id"]}`}>
                     <div className="showcase-banner w-[300px] h-[300px] relative flex items-center justify-center p-4 bg-white overflow-hidden" id={`${item["id"]}`}>
                       <Image
                         src={item["imageSrc"]}
@@ -327,23 +316,17 @@ export default function Home() {
                     </div>
 
                     <div className="showcase-content" id={`${item["id"]}`}>
-                      <a href={"viewProduct?id="+item["id"]} className="showcase-category" id={`${item["id"]}`} style={{ textTransform: 'capitalize' }}>
+                      <span className="showcase-category" id={`${item["id"]}`} style={{ textTransform: 'capitalize' }}>
                         {item["product_category"]}
-                      </a>
+                      </span>
 
                       <h3>
-                        <a href={"viewProduct?id="+item["id"]} className="showcase-title" id={`${item["id"]}`}>
+                        <span className="showcase-title" id={`${item["id"]}`}>
                           {item["name"]}
-                        </a>
+                        </span>
                       </h3>
 
-                      <div className="showcase-rating" id={`${item["id"]}`}>
-                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
-                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
-                        <Icon name="star" suppressHydrationWarning id={`${item["id"]}`}></Icon>
-                        <Icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></Icon>
-                        <Icon name="star-outline" suppressHydrationWarning id={`${item["id"]}`}></Icon>
-                      </div>
+                      <StarRating id={item["id"]} />
 
                       <div className="price-box" id={`${item["id"]}`}>
                         <p className="price" id={`${item["id"]}`}>€{item["price"]}</p>
@@ -370,7 +353,7 @@ export default function Home() {
                         )}
                       </div>
                     </div>
-                  </div>))
+                  </a>))
                 }
                 </div>
 
