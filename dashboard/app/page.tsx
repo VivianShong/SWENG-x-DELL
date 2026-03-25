@@ -154,6 +154,16 @@ export default function Dashboard() {
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
   const [showModal, setShowModal] = useState(false);
+  const [theme, setTheme] = useState("light");
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("theme");
+    if (savedTheme) setTheme(savedTheme);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     const fetchSessions = async () => {
@@ -234,10 +244,10 @@ export default function Dashboard() {
     <>
       <style>{`
         * { font-family: 'Inter', sans-serif; }
-        body { background-color: #f5f7fa; color: #1a1a2e; }
+        body { background-color: ${theme === "dark" ? "#0f172a" : "#f5f7fa"}; color: ${theme === "dark" ? "#f1f5f9" : "#1a1a2e"}; }
 
         .navbar-custom {
-          background: #ffffff;
+          background: ${theme === "dark" ? "#1e293b" : "#ffffff"};
           padding: 14px 32px;
           box-shadow: 0 1px 12px rgba(0,0,0,0.08);
           display: flex;
@@ -448,6 +458,19 @@ export default function Dashboard() {
           margin-top: 20px;
         }
         .modal-close-btn:hover { background: #e2e8f0; }
+
+        .stat-card,
+        .section-card,
+        .user-select-wrapper,
+        .modal-box {
+          background: ${theme === "dark" ? "#1e293b" : "#ffffff"};
+          color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"};
+          border: 1px solid ${theme === "dark" ? "#334155" : "#e8ecf0"};
+        }
+
+        .page-title, .section-title {
+          color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"};
+        }
       `}</style>
 
       {/* Navbar */}
@@ -457,6 +480,22 @@ export default function Dashboard() {
           Dell User Context Engine
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <button
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            style={{
+              background: "#0076CE",
+              color: "#fff",
+              borderRadius: 50,
+              padding: "9px 20px",
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              border: "none",
+              cursor: "pointer",
+              fontFamily: "'Inter', sans-serif",
+            }}
+          >
+            {theme === "light" ? "🌙 Dark" : "☀️ Light"}
+          </button>
           <a
             href="/clusters"
             style={{
