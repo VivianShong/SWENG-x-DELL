@@ -1,6 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+// import { checkSessionCookies } from '../public/tracker.js';
+
+declare global {
+  interface Window {
+    checkSessionCookies: () => Promise<void>;
+  }
+}
 
 export default function CookieBanner() {
   const [showBanner, setShowBanner] = useState(false);
@@ -31,7 +38,11 @@ export default function CookieBanner() {
   }
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-gray-900 dark:bg-gray-950 border-t-4 border-blue-500 shadow-2xl">
+    <>
+      {/* Backdrop — blocks all interaction with the page beneath */}
+      <div className="fixed inset-0 z-40 bg-black/50" aria-hidden="true" />
+
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-gray-900 dark:bg-gray-950 border-t-4 border-blue-500 shadow-2xl">
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-12 py-8">
         <div className="flex flex-col items-center text-center gap-6">
           <div className="space-y-3">
@@ -60,5 +71,6 @@ export default function CookieBanner() {
         </div>
       </div>
     </div>
+    </>
   );
 }

@@ -7,22 +7,8 @@ console.log("[Tracker] Loaded");
     return localStorage.getItem("cookieConsent") === "accepted";
   }
 
-  function init() {
-    // Create or reuse a session ID
-    let sessionId = localStorage.getItem("user_session");
-    if (!sessionId) {
-      sessionId = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-      localStorage.setItem("user_session", sessionId);
-    }
-
-    // Create or reuse a user ID
-    let userId = localStorage.getItem("user_id");
-    if (!userId) {
-      userId = Math.floor(Math.random() * 1000000000);
-      localStorage.setItem("user_id", userId);
-    }
-
-    console.log("[Tracker] Consent granted, tracking started", { userId, sessionId });
+  async function init() {
+    await checkSessionCookies();
 
     function emitEvent(event) {
       console.log("[Tracker Event]", event);
@@ -69,8 +55,8 @@ console.log("[Tracker] Loaded");
           name: product.name,
           description: product.description
         },
-        user_id: parseInt(userId),
-        user_session: sessionId
+        // user_id: parseInt(userId),
+        // user_session: sessionId
       };
 
       sendEventToIngest(event);
@@ -99,8 +85,8 @@ console.log("[Tracker] Loaded");
           emitEvent({
             event_time: new Date().toISOString(),
             event_type: "button_press",
-            user_session: sessionId,
-            user_id: parseInt(userId),
+            // user_session: sessionId,
+            // user_id: parseInt(userId),
             interaction: {
               type: "click",
               target: target.id || target.className || target.tagName,
@@ -126,8 +112,8 @@ console.log("[Tracker] Loaded");
           emitEvent({
             event_time: new Date().toISOString(),
             event_type: "button_press",
-            user_session: sessionId,
-            user_id: parseInt(userId),
+            // user_session: sessionId,
+            // user_id: parseInt(userId),
             interaction: {
               type: "click",
               target: target.id || target.className || target.tagName,
@@ -165,8 +151,8 @@ console.log("[Tracker] Loaded");
           product_category: productClicked["product_category"],
           brand: productClicked["brand"],
           price: productClicked["price"],
-          user_id: parseInt(userId),
-          user_session: sessionId,
+          // user_id: parseInt(userId),
+          // user_session: sessionId,
           product_details: {
               name: productClicked["name"],
               description: productClicked["description"],
@@ -191,8 +177,8 @@ console.log("[Tracker] Loaded");
           product_category: productClicked["product_category"],
           brand: productClicked["brand"],
           price: productClicked["price"],
-          user_id: parseInt(userId),
-          user_session: sessionId,
+          // user_id: parseInt(userId),
+          // user_session: sessionId,
           product_details: {
               name: productClicked["name"],
               description: productClicked["description"],
@@ -220,8 +206,8 @@ console.log("[Tracker] Loaded");
 
     window.addEventListener("consentDeclined", function onDecline() {
       window.removeEventListener("consentDeclined", onDecline);
-      localStorage.removeItem("user_session");
-      localStorage.removeItem("user_id");
+      // localStorage.removeItem("user_session");
+      // localStorage.removeItem("user_id");
       console.log("[Tracker] Consent declined, tracking disabled");
     });
   }
@@ -231,11 +217,71 @@ console.log("[Tracker] Loaded");
 function sendEventToIngest(event) {
   console.log("sending kafka event"); 
 
-  fetch("http://localhost:8010/events", {
+  fetch("/api/events", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(event)
+    body: JSON.stringify(event),
+    credentials: 'include'
   }).catch(err => {
     console.error("[Ingest Error]", err);
   });
+}
+
+// TODO: add interval call?
+/**
+ * Check if session cookies are present, if not, fetch new ones from the backend. This is needed to ensure that we have the necessary cookies for tracking events, without forcing users to accept cookies just to get a session.
+ */
+async function checkSessionCookies() {
+  const cookieConsent = localStorage.getItem('cookieConsent');
+  if (!cookieConsent) {
+    console.log("No cookie consent found, skipping session cookie check.");
+    return;
+  }
+
+  console.log("Checking session cookies...")
+
+  try {
+    const res = await fetch('/api/check-session', {
+      credentials: 'include'
+    });
+    const data = await res.json();
+
+    const userIdCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
+    const needsNewSession = data.status != "active" || !userIdCookie;
+
+    if (needsNewSession) {
+      const newSessionRes = await fetch('/api/new-session', { method: 'POST', credentials: 'include' });
+      const newSessionData = await newSessionRes.json();
+
+      if (newSessionData.session_id) {
+        localStorage.setItem("user_session", newSessionData.session_id);
+      }
+      const freshUserIdCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
+      if (freshUserIdCookie) {
+        localStorage.setItem("user_id", decodeURIComponent(freshUserIdCookie[1]));
+      }
+
+      console.log("New session cookies fetched.")
+    } else {
+      localStorage.setItem("user_id", decodeURIComponent(userIdCookie[1]));
+      console.log("Already have active session cookies - skipping update.");
+    }
+  } catch (err) {
+    console.error("[Tracker] Session check failed:", err);
+  }
+}
+
+function sendEnergyEvent(eventType) {
+  if (localStorage.getItem("cookieConsent") !== "accepted") return;
+  const recOn = localStorage.getItem('recommendation_on');
+  sendEventToIngest({
+    event_type: eventType,
+    event_time: new Date().toISOString(),
+    recommendation: recOn === 'false' ? 'off' : 'on',
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.checkSessionCookies = checkSessionCookies;
+  window.sendEnergyEvent = sendEnergyEvent;
 }

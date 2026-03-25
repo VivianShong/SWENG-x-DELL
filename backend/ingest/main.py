@@ -1,8 +1,11 @@
-from fastapi import FastAPI, HTTPException
+import secrets
+from fastapi import FastAPI, HTTPException, Response, Cookie
 from kafka import KafkaProducer
 from fastapi.middleware.cors import CORSMiddleware
 import json
 import os
+import uuid
+import time
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 import logging
@@ -19,8 +22,8 @@ logger = logging.getLogger(__name__)
 # Schema for incoming tracker events (validated automatically by FastAPI)
 class Event(BaseModel):
     event_type: str
-    user_id: int
-    user_session: str
+    user_id: Optional[int]      = None
+    user_session: Optional[str] = None
     event_time: str
     # Product-related fields (optional - not all events are product-related)
     product_id: Optional[int] = None
@@ -275,13 +278,22 @@ def _get_pg():
 
 # Receives events from the frontend and forwards them to Kafka
 @app.post("/events")
-def ingest(event: Event):
-    import time
+def ingest(
+    event: Event, 
+    session_id: str | None = Cookie(default=None),
+    user_id: str | None = Cookie(default=None)
+):
+    
+    if session_id is None or user_id is None:
+        raise HTTPException(status_code=401, detail="Missing session_id or user_id cookie")
+    
     ingest_start = time.time()
 
     try:
         # Convert validated Event model into a plain dictionary
         event_dict = event.dict()
+        event_dict["user_session"] = session_id     #inject
+        event_dict["user_id"] = int(user_id)
 
         logger.info(f"Forwarding event to Kafka: {event_dict}")
 
@@ -421,7 +433,8 @@ def get_sessions():
             user_session = key.removeprefix("user:")
             data = redis_client.hgetall(key)
 
-            if not data or "personas" not in data:
+            # if not data or "personas" not in data:
+            if not data:
                 continue
 
             personas = json.loads(data.get("personas", "[]"))
@@ -433,7 +446,7 @@ def get_sessions():
 
             sessions.append({
                 "user_session": user_session,
-                "user_id": int(user_id) if user_id else None,
+                "user_id": int(user_id) if user_id and user_id != "None" else None,
                 "cluster_id": cluster_id,
                 "personas": personas,
                 "total_personas": len(personas),
@@ -454,6 +467,9 @@ def get_sessions():
                 },
                 "last_updated": last_updated
             })
+
+        # Filter out sessions with null user_id
+        sessions = [s for s in sessions if s["user_id"] is not None]
 
         # Group sessions by user_id
         grouped: Dict[str, Any] = {}
@@ -748,3 +764,83 @@ def retrain_recommender():
     except Exception as e:
         logger.error("Error retraining recommender: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/new-session")
+def new_session(response: Response):
+    """Generate a new session ID, set it as a cookie, and initialize in Redis."""
+    
+    session_id = str(uuid.uuid4())
+    user_id = secrets.randbits(63)
+    
+    response.set_cookie(
+        key="session_id",
+        value=session_id,
+        # No max_age — session cookie persists until browser is closed or user clears cookies
+        # httponly=True,   # Temporary disabled to avoid CORS issues
+        # samesite="lax",  # add proxying later
+        # secure=False
+    )
+
+    response.set_cookie(
+        key="user_id",
+        value=user_id,
+        httponly=False,   # Keep False so frontend JavaScript CAN read it via document.cookie
+        # samesite="lax",
+        # secure=False
+    )
+
+    if redis_client:
+        try:
+            redis_key = f"user:{session_id}"
+            
+            default_stats = {
+                "total_events": 0,
+                "brand_distribution": {},
+                "category_distribution": {},
+                "total_product_value_viewed": 0,
+                "high_value_products_viewed": 0,
+                "average_product_price": 0
+            }
+            
+            redis_client.hset(redis_key, mapping={
+                "user_id": user_id,
+                "personas": json.dumps([]),
+                "stats": json.dumps(default_stats),
+                "last_updated": time.time()
+                # Note: cluster_id is intentionally omitted here so it remains None 
+                # until your clustering logic assigns one.
+            })
+            
+            redis_client.persist(redis_key)  # No expiry — session lives indefinitely
+            logger.info(f"Initialized new session in Redis: {session_id} with default fields")
+        except Exception as e:
+            logger.error(f"Error initializing session in Redis: {e}")
+            raise HTTPException(status_code=500, detail="Failed to initialize session in Redis")
+    else:
+        raise HTTPException(status_code=503, detail="Redis connection not available to initialize session")    
+    
+    return {"status": "success", "message": "Session created", "session_id": session_id}
+
+
+@app.get("/check-session")
+def check_session(session_id: str | None = Cookie(default=None)):
+    """Check if the user has an active session cookie and validate it against Redis."""
+    
+    if not session_id:
+        raise HTTPException(status_code=401, detail="No active session cookie found")
+        
+    if redis_client:
+        try:
+            redis_key = f"user:{session_id}"
+            if not redis_client.exists(redis_key):
+                raise HTTPException(status_code=401, detail="Session expired or invalid in backend")
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Redis error during session check: {e}")
+            raise HTTPException(status_code=500, detail="Internal server error verifying session")
+
+    return {
+        "status": "active",
+        "session_id": session_id
+    }
