@@ -1,3 +1,4 @@
+import secrets
 from fastapi import FastAPI, HTTPException, Response, Cookie
 from kafka import KafkaProducer
 from fastapi.middleware.cors import CORSMiddleware
@@ -715,6 +716,7 @@ def new_session(response: Response):
     """Generate a new session ID, set it as a cookie, and initialize in Redis."""
     
     session_id = str(uuid.uuid4())
+    user_id = secrets.randbits(63)
     
     TTL = 3600 * 24 * 7
     response.set_cookie(
@@ -726,15 +728,45 @@ def new_session(response: Response):
         # secure=False            # 
     )
 
+    response.set_cookie(
+        key="user_id",
+        value=user_id,
+        max_age=TTL,
+        httponly=False,   # Keep False so your frontend JavaScript CAN read it via document.cookie
+        # samesite="lax",
+        # secure=False    
+    )
+
     if redis_client:
         try:
             redis_key = f"user:{session_id}"
-            redis_client.hset(redis_key, "last_updated", time.time())
+            
+            default_stats = {
+                "total_events": 0,
+                "brand_distribution": {},
+                "category_distribution": {},
+                "total_product_value_viewed": 0,
+                "high_value_products_viewed": 0,
+                "average_product_price": 0
+            }
+            
+            redis_client.hset(redis_key, mapping={
+                "user_id": user_id,
+                "personas": json.dumps([]),
+                "stats": json.dumps(default_stats),
+                "last_updated": time.time()
+                # Note: cluster_id is intentionally omitted here so it remains None 
+                # until your clustering logic assigns one.
+            })
+            
             redis_client.expire(redis_key, TTL)
-            logger.info(f"Initialized new session in Redis: {session_id}")
+            logger.info(f"Initialized new session in Redis: {session_id} with default fields")
         except Exception as e:
             logger.error(f"Error initializing session in Redis: {e}")
-            
+            raise HTTPException(status_code=500, detail="Failed to initialize session in Redis")
+    else:
+        raise HTTPException(status_code=503, detail="Redis connection not available to initialize session")    
+    
     return {"status": "success", "message": "Session created", "session_id": session_id}
 
 
