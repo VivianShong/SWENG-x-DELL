@@ -1,11 +1,5 @@
 'use client'
 
-declare global {
-  interface Window {
-    sendEnergyEvent?: (eventType: string) => void;
-  }
-}
-
 import Image from "next/image";
 import Icon from "@/components/Icon";
 import Header from "@/components/Header";
@@ -104,8 +98,6 @@ export default function Home() {
         const stored = localStorage.getItem('recommendation_on');
         // eslint-disable-next-line react-hooks/set-state-in-effect
         if (stored !== null) setRecommendationOn(stored === 'true');
-
-        window.sendEnergyEvent?.('page_load');
 
         (async function () {
           const res = await fetch("/data/items.json");
@@ -351,8 +343,9 @@ export default function Home() {
                 return (
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.4rem', padding: '2rem 0 1rem' }}>
                     <button
-                      onClick={() => { setCurrentPage(p => Math.max(1, p - 1)); window.sendEnergyEvent?.('pagination'); }}
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                       disabled={currentPage === 1}
+                      data-energy-event="pagination"
                       style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === 1 ? 'var(--cultured)' : 'var(--white)', color: currentPage === 1 ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === 1 ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
                     >
                       ‹ Prev
@@ -361,7 +354,8 @@ export default function Home() {
                     {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                       <button
                         key={page}
-                        onClick={() => { setCurrentPage(page); window.sendEnergyEvent?.('pagination'); }}
+                        onClick={() => setCurrentPage(page)}
+                        data-energy-event="pagination"
                         style={{ padding: '6px 12px', borderRadius: 'var(--border-radius-sm)', border: '1px solid', borderColor: page === currentPage ? '#0076CE' : 'var(--cultured)', background: page === currentPage ? '#0076CE' : 'var(--white)', color: page === currentPage ? '#fff' : 'var(--eerie-black)', cursor: 'pointer', fontWeight: page === currentPage ? 'var(--weight-600)' : 'var(--weight-400)', fontSize: 'var(--fs-8)', minWidth: 36 }}
                       >
                         {page}
@@ -369,8 +363,9 @@ export default function Home() {
                     ))}
 
                     <button
-                      onClick={() => { setCurrentPage(p => Math.min(totalPages, p + 1)); window.sendEnergyEvent?.('pagination'); }}
+                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                       disabled={currentPage === totalPages}
+                      data-energy-event="pagination"
                       style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === totalPages ? 'var(--cultured)' : 'var(--white)', color: currentPage === totalPages ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === totalPages ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
                     >
                       Next ›
