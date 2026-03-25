@@ -29,6 +29,24 @@ function MiniLineChart({
   const height = 340;
   const padding = 60;
 
+  const parseTimeLabel = (value: string) => {
+    const match = value.match(/(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+
+    if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+    return hours * 60 + minutes;
+  };
+
+  const formatMinutesAsTime = (totalMinutes: number) => {
+    const normalisedMinutes = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+    const hours = Math.floor(normalisedMinutes / 60);
+    const minutes = normalisedMinutes % 60;
+    return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  };
+
   const isDark = theme === "dark";
   const svgBg = isDark ? "#0f172a" : "#f8fafc";
   const gridColor = isDark ? "#334155" : "#e2e8f0";
@@ -50,8 +68,10 @@ function MiniLineChart({
           }
         ];
 
+  const isAggregated = normalisedData.length > MAX_VISIBLE_POINTS;
+
   const safeData =
-    normalisedData.length <= MAX_VISIBLE_POINTS
+    !isAggregated
       ? normalisedData
       : Array.from({ length: MAX_VISIBLE_POINTS }, (_, bucketIndex) => {
           const start = Math.floor((bucketIndex * normalisedData.length) / MAX_VISIBLE_POINTS);
@@ -60,13 +80,9 @@ function MiniLineChart({
 
           const bucketLength = bucket.length || 1;
           const firstPoint = bucket[0] ?? normalisedData[start];
-          const lastPoint = bucket[bucket.length - 1] ?? firstPoint;
 
           return {
-            time:
-              firstPoint.time === lastPoint.time
-                ? firstPoint.time
-                : `${firstPoint.time}–${lastPoint.time}`,
+            time: firstPoint.time,
             energy: bucket.reduce((sum, point) => sum + Number(point.energy || 0), 0) / bucketLength,
             co2: bucket.reduce((sum, point) => sum + Number(point.co2 || 0), 0) / bucketLength,
             total_events: bucket.reduce((sum, point) => sum + Number(point.total_events || 0), 0),
@@ -100,6 +116,29 @@ function MiniLineChart({
   const yTicks = 5;
   const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue / yTicks) * i);
 
+  const xAxisLabels = useMemo(() => {
+    if (!isAggregated || safeData.length <= 1) {
+      return safeData.map((point) => point.time);
+    }
+
+    const startMinutes = parseTimeLabel(normalisedData[0]?.time ?? "");
+    const endMinutes = parseTimeLabel(normalisedData[normalisedData.length - 1]?.time ?? "");
+
+    if (startMinutes === null || endMinutes === null) {
+      return safeData.map((point) => point.time);
+    }
+
+    const totalSpan = endMinutes - startMinutes;
+
+    return safeData.map((_, index) => {
+      if (index === 0) return formatMinutesAsTime(startMinutes);
+      if (index === safeData.length - 1) return formatMinutesAsTime(endMinutes);
+
+      const ratio = index / (safeData.length - 1);
+      return formatMinutesAsTime(startMinutes + totalSpan * ratio);
+    });
+  }, [isAggregated, normalisedData, safeData]);
+
   const labelStep = Math.max(1, Math.ceil(safeData.length / 8));
 
   return (
@@ -108,7 +147,7 @@ function MiniLineChart({
       <div className="section-divider"></div>
 
       <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#4a5568", marginBottom: "10px" }}>
-        Trend of estimated Energy and CO₂ over time {data.length > MAX_VISIBLE_POINTS ? `(aggregated into ${MAX_VISIBLE_POINTS} buckets)` : ""}
+        Trend of estimated Energy and CO₂ over time {isAggregated ? `(aggregated into ${MAX_VISIBLE_POINTS} buckets)` : ""}
       </div>
 
       <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: titleColor }}>
@@ -145,8 +184,8 @@ function MiniLineChart({
               {safeData.length <= 20 && <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />}
               {safeData.length <= 20 && <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />}
               {i % labelStep === 0 && (
-                <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill={labelColor} transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
-                  {d.time}
+                <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill="#8a97a8" transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
+                  {xAxisLabels[i]}
                 </text>
               )}
             </g>
