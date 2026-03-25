@@ -82,8 +82,8 @@ export default function CartDrawer({ open, onClose, isDark = false }: Props) {
 
   const purchaseAll = async () => {
     setLoading(true)
-    const userId = localStorage.getItem('user_id')
-    const userSession = localStorage.getItem('user_session')
+    // const userId = localStorage.getItem('user_id')
+    // const userSession = localStorage.getItem('user_session')
 
     for (const item of cart) {
       const event = {
@@ -94,8 +94,8 @@ export default function CartDrawer({ open, onClose, isDark = false }: Props) {
         product_category: item.product_category,
         brand: item.brand,
         price: item.price,
-        user_id: parseInt(userId || '0'),
-        user_session: userSession || '',
+        // user_id: parseInt(userId || '0'),
+        // user_session: userSession || '',
         product_details: { name: item.name, description: item.description }
       }
       try {

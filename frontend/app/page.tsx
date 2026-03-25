@@ -95,17 +95,17 @@ export default function Home() {
     }, [viewCategory, viewCategoryCode, viewBrand]);
 
     const sendEnergyEvent = (eventType: string) => {
-      const userId = localStorage.getItem('user_id');
-      const userSession = localStorage.getItem('user_session');
-      if (!userId || !userSession) return;
+      // const userId = localStorage.getItem('user_id');
+      // const userSession = localStorage.getItem('user_session');
+      // if (!userId || !userSession) return;
       const recOn = localStorage.getItem('recommendation_on');
       fetch('http://localhost:8010/events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           event_type: eventType,
-          user_id: parseInt(userId),
-          user_session: userSession,
+          // user_id: parseInt(userId),
+          // user_session: userSession,
           event_time: new Date().toISOString(),
           recommendation: recOn === 'false' ? 'off' : 'on',
         }),
