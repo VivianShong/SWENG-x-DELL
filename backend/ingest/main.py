@@ -22,8 +22,8 @@ logger = logging.getLogger(__name__)
 # Schema for incoming tracker events (validated automatically by FastAPI)
 class Event(BaseModel):
     event_type: str
-    user_id: int
-    user_session: str
+    user_id: Optional[int]      = None
+    user_session: Optional[str] = None
     event_time: str
     # Product-related fields (optional - not all events are product-related)
     product_id: Optional[int] = None
@@ -278,13 +278,22 @@ def _get_pg():
 
 # Receives events from the frontend and forwards them to Kafka
 @app.post("/events")
-def ingest(event: Event):
-    import time
+def ingest(
+    event: Event, 
+    session_id: str | None = Cookie(default=None),
+    user_id: str | None = Cookie(default=None)
+):
+    
+    if session_id is None or user_id is None:
+        raise HTTPException(status_code=401, detail="Missing session_id or user_id cookie")
+    
     ingest_start = time.time()
 
     try:
         # Convert validated Event model into a plain dictionary
         event_dict = event.dict()
+        event_dict["user_session"] = session_id     #inject
+        event_dict["user_id"] = int(user_id)
 
         logger.info(f"Forwarding event to Kafka: {event_dict}")
 
