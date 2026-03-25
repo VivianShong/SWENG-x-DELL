@@ -72,6 +72,17 @@ export default function ClustersPage() {
   const [data, setData] = useState<ClustersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [theme, setTheme] = useState("light");
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("theme");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (savedTheme) setTheme(savedTheme);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     fetch(`${API_BASE}/clusters`)
@@ -84,13 +95,15 @@ export default function ClustersPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const isDark = theme === "dark";
+
   return (
     <>
       <style>{`
         * { font-family: 'Inter', sans-serif; }
-        body { background-color: #f5f7fa; color: #1a1a2e; }
+        body { background-color: ${isDark ? "#0f172a" : "#f5f7fa"}; color: ${isDark ? "#f1f5f9" : "#1a1a2e"}; }
         .navbar-custom {
-          background: #ffffff;
+          background: ${isDark ? "#1e293b" : "#ffffff"};
           padding: 14px 32px;
           box-shadow: 0 1px 12px rgba(0,0,0,0.08);
           display: flex; align-items: center; justify-content: space-between;
@@ -110,10 +123,13 @@ export default function ClustersPage() {
         }
         .back-link:hover { opacity: 0.75; color: #0076CE; }
         .dashboard-wrapper { padding: 40px 48px; max-width: 1200px; margin: 0 auto; }
-        .page-title { font-weight: 700; font-size: 1.9rem; color: #0d1b2a; margin-bottom: 4px; }
+        .page-title { font-weight: 700; font-size: 1.9rem; color: ${isDark ? "#f1f5f9" : "#0d1b2a"}; margin-bottom: 4px; }
         .page-subtitle { color: #8a97a8; font-size: 0.9rem; margin-bottom: 36px; }
         .stat-card {
-          background: #ffffff; border: 1px solid #e8ecf0; border-radius: 14px;
+          background: ${isDark ? "#1e293b" : "#ffffff"};
+          border: 1px solid ${isDark ? "#334155" : "#e8ecf0"};
+          color: ${isDark ? "#f1f5f9" : "#0d1b2a"};
+          border-radius: 14px;
           padding: 24px 28px; transition: box-shadow 0.2s, transform 0.2s; height: 100%;
         }
         .stat-card:hover { box-shadow: 0 6px 24px rgba(0,118,206,0.12); transform: translateY(-2px); }
@@ -126,14 +142,17 @@ export default function ClustersPage() {
           font-size: 0.72rem; text-transform: uppercase; letter-spacing: 1.4px;
           color: #0076CE; font-weight: 600; margin-bottom: 8px;
         }
-        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: #0d1b2a; }
+        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: ${isDark ? "#f1f5f9" : "#0d1b2a"}; }
         .stat-card-sub { font-size: 0.82rem; color: #a0aab4; margin-top: 4px; }
         .section-card {
-          background: #ffffff; border: 1px solid #e8ecf0; border-radius: 14px;
+          background: ${isDark ? "#1e293b" : "#ffffff"};
+          border: 1px solid ${isDark ? "#334155" : "#e8ecf0"};
+          color: ${isDark ? "#f1f5f9" : "#0d1b2a"};
+          border-radius: 14px;
           padding: 28px 32px; margin-bottom: 20px;
         }
         .section-title {
-          font-weight: 600; font-size: 1rem; color: #0d1b2a; margin-bottom: 18px;
+          font-weight: 600; font-size: 1rem; color: ${isDark ? "#f1f5f9" : "#0d1b2a"}; margin-bottom: 18px;
           display: flex; align-items: center; gap: 10px;
         }
         .section-divider {
@@ -142,14 +161,14 @@ export default function ClustersPage() {
         }
         .legend-row {
           display: flex; align-items: center; gap: 10px; padding: 8px 0;
-          border-bottom: 1px solid #f0f4f8; font-size: 0.88rem;
+          border-bottom: 1px solid ${isDark ? "#334155" : "#f0f4f8"}; font-size: 0.88rem;
         }
         .legend-row:last-child { border-bottom: none; }
-        .legend-bar-bg { flex: 1; height: 6px; background: #f0f4f8; border-radius: 3px; overflow: hidden; }
+        .legend-bar-bg { flex: 1; height: 6px; background: ${isDark ? "#334155" : "#f0f4f8"}; border-radius: 3px; overflow: hidden; }
         .legend-bar-fill { height: 100%; border-radius: 3px; }
         .legend-pct { color: #8a97a8; font-size: 0.8rem; white-space: nowrap; min-width: 60px; text-align: right; }
         .empty-state { text-align: center; padding: 60px 20px; color: #a0aab4; }
-        .empty-state-title { font-size: 1.1rem; font-weight: 600; color: #4a5568; margin-bottom: 8px; }
+        .empty-state-title { font-size: 1.1rem; font-weight: 600; color: ${isDark ? "#94a3b8" : "#4a5568"}; margin-bottom: 8px; }
         .empty-state-body { font-size: 0.88rem; line-height: 1.6; }
       `}</style>
 
@@ -158,7 +177,25 @@ export default function ClustersPage() {
           <span className="dell-logo-dot">D</span>
           Dell User Context Engine
         </div>
-        <Link className="back-link" href="/">← Back to Dashboard</Link>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <button
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            style={{
+              background: "#0076CE",
+              color: "#fff",
+              borderRadius: 50,
+              padding: "9px 20px",
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              border: "none",
+              cursor: "pointer",
+              fontFamily: "'Inter', sans-serif",
+            }}
+          >
+            {theme === "light" ? "🌙 Dark" : "☀️ Light"}
+          </button>
+          <Link className="back-link" href="/">← Back to Dashboard</Link>
+        </div>
       </nav>
 
       <div className="dashboard-wrapper">
@@ -200,19 +237,20 @@ export default function ClustersPage() {
         )}
 
         {!loading && !error && data && data.points.length > 0 && (
-          <ClusterContent data={data} />
+          <ClusterContent data={data} theme={theme} />
         )}
       </div>
     </>
   );
 }
 
-function SummaryRow({ label, items, color }: { label: string; items: [string, number][]; color: string }) {
+function SummaryRow({ label, items, color, theme }: { label: string; items: [string, number][]; color: string; theme: string }) {
+  const isDark = theme === "dark";
   return (
     <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
       <span style={{ color: "#a0aab4", minWidth: 88, flexShrink: 0 }}>{label}:</span>
       {items.length === 0 ? (
-        <span style={{ color: "#d0d8e4" }}>—</span>
+        <span style={{ color: isDark ? "#475569" : "#d0d8e4" }}>—</span>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {items.map(([name, score]) => (
@@ -221,7 +259,7 @@ function SummaryRow({ label, items, color }: { label: string; items: [string, nu
               style={{
                 background: color + "18",
                 border: `1px solid ${color}44`,
-                color: "#0d1b2a",
+                color: isDark ? "#f1f5f9" : "#0d1b2a",
                 borderRadius: 4,
                 padding: "1px 6px",
                 fontSize: "0.75rem",
@@ -238,28 +276,30 @@ function SummaryRow({ label, items, color }: { label: string; items: [string, nu
 }
 
 
-function StatSection({ title, items, color, shortLabel = false }: {
+function StatSection({ title, items, color, shortLabel = false, theme }: {
   title: string;
   items: [string, number][];
   color: string;
   shortLabel?: boolean;
+  theme: string;
 }) {
+  const isDark = theme === "dark";
   const display = shortLabel
     ? items.map(([name, score]) => [name.split(".").pop() ?? name, score] as [string, number])
     : items;
   return (
     <div>
-      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#4a5568", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.8px" }}>
+      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: isDark ? "#94a3b8" : "#4a5568", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.8px" }}>
         {title}
       </div>
       {display.length === 0 ? (
-        <span style={{ color: "#d0d8e4", fontSize: "0.8rem" }}>—</span>
+        <span style={{ color: isDark ? "#475569" : "#d0d8e4", fontSize: "0.8rem" }}>—</span>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {display.map(([name, score]) => (
             <div key={name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: "0.75rem", color: "#0d1b2a", minWidth: 80, fontWeight: 500 }}>{name}</span>
-              <div style={{ flex: 1, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+              <span style={{ fontSize: "0.75rem", color: isDark ? "#f1f5f9" : "#0d1b2a", minWidth: 80, fontWeight: 500 }}>{name}</span>
+              <div style={{ flex: 1, height: 5, background: isDark ? "#334155" : "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
                 <div style={{ width: `${Math.round(score * 100)}%`, height: "100%", background: color, borderRadius: 3 }} />
               </div>
               <span style={{ color: "#8a97a8", fontSize: "0.75rem", minWidth: 36, textAlign: "right" }}>{Math.round(score * 100)}%</span>
@@ -280,10 +320,23 @@ const SORT_OPTIONS = [
   { value: "popularity", label: "Popularity (Most Purchased)" },
 ];
 
-function ClusterContent({ data }: { data: ClustersResponse }) {
+function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string }) {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const { points, total_users, n_clusters, cluster_sizes, cluster_summaries } = data;
   const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
+
+  const isDark = theme === "dark";
+  const cardBg = isDark ? "#1e293b" : "#ffffff";
+  const cardBorder = isDark ? "#334155" : "#e8ecf0";
+  const panelBg = isDark ? "#0f172a" : "#f8fafc";
+  const textPrimary = isDark ? "#f1f5f9" : "#0d1b2a";
+  const textSecondary = isDark ? "#94a3b8" : "#4a5568";
+  const textMuted = isDark ? "#64748b" : "#6b7a8d";
+  const progressBg = isDark ? "#334155" : "#e8ecf0";
+  const svgBg = isDark ? "#0f172a" : "#f8fafc";
+  const svgGrid = isDark ? "#334155" : "#e8ecf0";
+  const svgAxis = isDark ? "#475569" : "#d0d8e4";
+  const svgLabel = isDark ? "#94a3b8" : "#a0aab4";
 
   // Cluster names — start from server data, updated on save
   const [clusterNames, setClusterNames] = useState<Record<string, string>>(data.cluster_names ?? {});
@@ -415,7 +468,7 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
 
         <div className="d-flex flex-column flex-lg-row gap-4 align-items-start">
           {/* SVG */}
-          <div style={{ background: "#f8fafc", border: "1px solid #e8ecf0", borderRadius: 12, padding: 8, flexShrink: 0 }}>
+          <div style={{ background: svgBg, border: `1px solid ${cardBorder}`, borderRadius: 12, padding: 8, flexShrink: 0 }}>
             <svg
               width={SVG_W}
               height={SVG_H}
@@ -424,31 +477,31 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
             >
               {/* Grid */}
               {xTicks.map((v, i) => (
-                <line key={i} x1={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y1={PAD} x2={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y2={PAD + plotH} stroke="#e8ecf0" strokeWidth={1} />
+                <line key={i} x1={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y1={PAD} x2={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y2={PAD + plotH} stroke={svgGrid} strokeWidth={1} />
               ))}
               {yTicks.map((v, i) => (
-                <line key={i} x1={PAD} y1={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD)} x2={PAD + plotW} y2={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD)} stroke="#e8ecf0" strokeWidth={1} />
+                <line key={i} x1={PAD} y1={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD)} x2={PAD + plotW} y2={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD)} stroke={svgGrid} strokeWidth={1} />
               ))}
 
               {/* Axes */}
-              <line x1={PAD} y1={PAD + plotH} x2={PAD + plotW} y2={PAD + plotH} stroke="#d0d8e4" strokeWidth={1.5} />
-              <line x1={PAD} y1={PAD} x2={PAD} y2={PAD + plotH} stroke="#d0d8e4" strokeWidth={1.5} />
+              <line x1={PAD} y1={PAD + plotH} x2={PAD + plotW} y2={PAD + plotH} stroke={svgAxis} strokeWidth={1.5} />
+              <line x1={PAD} y1={PAD} x2={PAD} y2={PAD + plotH} stroke={svgAxis} strokeWidth={1.5} />
 
               {/* Tick labels */}
               {xTicks.map((v, i) => (
-                <text key={i} x={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y={PAD + plotH + 18} textAnchor="middle" fill="#a0aab4" fontSize={10}>
+                <text key={i} x={mapRange(v, minPc1, maxPc1, PAD, PAD + plotW)} y={PAD + plotH + 18} textAnchor="middle" fill={svgLabel} fontSize={10}>
                   {v.toFixed(2)}
                 </text>
               ))}
               {yTicks.map((v, i) => (
-                <text key={i} x={PAD - 8} y={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD) + 4} textAnchor="end" fill="#a0aab4" fontSize={10}>
+                <text key={i} x={PAD - 8} y={mapRange(v, minPc2, maxPc2, PAD + plotH, PAD) + 4} textAnchor="end" fill={svgLabel} fontSize={10}>
                   {v.toFixed(2)}
                 </text>
               ))}
 
               {/* Axis labels */}
-              <text x={PAD + plotW / 2} y={SVG_H - 6} textAnchor="middle" fill="#6b7a8d" fontSize={11} fontWeight={600}>PC 1</text>
-              <text x={14} y={PAD + plotH / 2} textAnchor="middle" fill="#6b7a8d" fontSize={11} fontWeight={600} transform={`rotate(-90, 14, ${PAD + plotH / 2})`}>PC 2</text>
+              <text x={PAD + plotW / 2} y={SVG_H - 6} textAnchor="middle" fill={textSecondary} fontSize={11} fontWeight={600}>PC 1</text>
+              <text x={14} y={PAD + plotH / 2} textAnchor="middle" fill={textSecondary} fontSize={11} fontWeight={600} transform={`rotate(-90, 14, ${PAD + plotH / 2})`}>PC 2</text>
 
               {/* Points */}
               {clusterIds.map((cid) =>
@@ -508,14 +561,14 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
               const pct = total_users > 0 ? Math.round((size / total_users) * 100) : 0;
               const summary = cluster_summaries[String(id)];
               return (
-                <div key={id} style={{ marginBottom: 14, border: "1px solid #e8ecf0", borderRadius: 10, overflow: "hidden" }}>
+                <div key={id} style={{ marginBottom: 14, border: `1px solid ${cardBorder}`, borderRadius: 10, overflow: "hidden" }}>
                   {/* Cluster header row */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "#f8fafc" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: panelBg }}>
                     <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                    <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1, cursor: "pointer" }} onClick={() => toggleRename(id, summary)}>
+                    <span style={{ fontWeight: 600, color: textPrimary, flex: 1, cursor: "pointer" }} onClick={() => toggleRename(id, summary)}>
                       {clusterNames[String(id)] || `Cluster ${id}`}
                     </span>
-                    <div style={{ width: 80, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+                    <div style={{ width: 80, height: 5, background: progressBg, borderRadius: 3, overflow: "hidden" }}>
                       <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
                     </div>
                     <span style={{ color: "#8a97a8", fontSize: "0.8rem", whiteSpace: "nowrap" }}>{size} ({pct}%)</span>
@@ -523,17 +576,17 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
 
                   {/* Summary rows */}
                   {summary && (
-                    <div style={{ padding: "10px 14px", fontSize: "0.78rem", color: "#4a5568", display: "flex", flexDirection: "column", gap: 6 }}>
-                      <SummaryRow label="Top categories" items={summary.top_categories} color={color} />
-                      <SummaryRow label="Top brands" items={summary.top_brands} color={color} />
-                      <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} />
+                    <div style={{ padding: "10px 14px", background: cardBg, fontSize: "0.78rem", color: textSecondary, display: "flex", flexDirection: "column", gap: 6 }}>
+                      <SummaryRow label="Top categories" items={summary.top_categories} color={color} theme={theme} />
+                      <SummaryRow label="Top brands" items={summary.top_brands} color={color} theme={theme} />
+                      <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} theme={theme} />
                     </div>
                   )}
                 </div>
               );
             })}
 
-            <div style={{ marginTop: 8, padding: "12px 14px", background: "#f8fafc", borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.78rem", color: "#6b7a8d", lineHeight: 1.6 }}>
+            <div style={{ marginTop: 8, padding: "12px 14px", background: panelBg, borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.78rem", color: textMuted, lineHeight: 1.6 }}>
               Scores are normalised by monthly p99 baselines to exclude bot traffic.
             </div>
           </div>
@@ -555,14 +608,15 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "white",
+              background: cardBg,
               borderRadius: 12,
               padding: 28,
               width: 860,
               boxShadow: "0 20px 60px rgba(0,0,0,0.2)",
+              border: `1px solid ${cardBorder}`,
             }}
           >
-            <h3 style={{ fontWeight: 700, marginBottom: 20 }}>
+            <h3 style={{ fontWeight: 700, marginBottom: 20, color: textPrimary }}>
               {clusterNames[String(renameClusterId)] || `Cluster ${renameClusterId}`}
               <span style={{ fontSize: "0.75rem", fontWeight: 400, color: "#8a97a8", marginLeft: 10 }}>
                 id: {renameClusterId}
@@ -574,8 +628,8 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
               <div
                 style={{
                   flex: "0 0 320px",
-                  background: "#f8fafc",
-                  border: "1px solid #e8ecf0",
+                  background: panelBg,
+                  border: `1px solid ${cardBorder}`,
                   borderRadius: 10,
                   padding: 18,
                   display: "flex",
@@ -589,35 +643,33 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
 
                 {clusterSummary && (
                   <>
-                    {/* Brand distribution */}
                     <StatSection
                       title="Brand Distribution"
                       items={clusterSummary.top_brands}
                       color={CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}
+                      theme={theme}
                     />
-
-                    {/* Product category distribution */}
                     <StatSection
                       title="Category Distribution"
                       items={clusterSummary.product_categories ?? []}
                       color={CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}
+                      theme={theme}
                     />
-
-                    {/* Category code distribution */}
                     <StatSection
                       title="Category Code Distribution"
                       items={clusterSummary.top_categories}
                       color={CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length]}
                       shortLabel
+                      theme={theme}
                     />
 
                     {/* Price distribution */}
                     <div>
-                      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#4a5568", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.8px" }}>
+                      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: textSecondary, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.8px" }}>
                         Price Distribution
                       </div>
                       {clusterSummary.top_price_tiers.length === 0 ? (
-                        <span style={{ color: "#d0d8e4", fontSize: "0.8rem" }}>—</span>
+                        <span style={{ color: isDark ? "#475569" : "#d0d8e4", fontSize: "0.8rem" }}>—</span>
                       ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                           {clusterSummary.top_price_tiers.map(([tier, score]: [string, number]) => (
@@ -630,21 +682,21 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                                   padding: "2px 8px",
                                   fontSize: "0.75rem",
                                   fontWeight: 600,
-                                  color: "#0d1b2a",
+                                  color: textPrimary,
                                   minWidth: 72,
                                   textAlign: "center",
                                 }}
                               >
                                 {tier}
                               </span>
-                              <div style={{ flex: 1, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+                              <div style={{ flex: 1, height: 5, background: progressBg, borderRadius: 3, overflow: "hidden" }}>
                                 <div style={{ width: `${Math.round(score * 100)}%`, height: "100%", background: CLUSTER_COLORS[renameClusterId % CLUSTER_COLORS.length], borderRadius: 3 }} />
                               </div>
                               <span style={{ color: "#8a97a8", fontSize: "0.75rem", minWidth: 36, textAlign: "right" }}>{Math.round(score * 100)}%</span>
                             </div>
                           ))}
                           {clusterSummary.avg_price > 0 && (
-                            <div style={{ marginTop: 4, fontSize: "0.78rem", color: "#6b7a8d" }}>
+                            <div style={{ marginTop: 4, fontSize: "0.78rem", color: textMuted }}>
                               Avg price: <strong>€{clusterSummary.avg_price.toFixed(2)}</strong>
                             </div>
                           )}
@@ -659,24 +711,23 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
                 {/* Cluster Name */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Cluster name</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: textSecondary }}>Cluster name</label>
                   <input
                     value={modalName}
                     onChange={(e) => setModalName(e.target.value)}
                     placeholder={`Cluster ${renameClusterId}`}
-                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, outline: "none" }}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${cardBorder}`, fontSize: 13, outline: "none", background: panelBg, color: textPrimary }}
                     onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
-                    onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
+                    onBlur={(e) => (e.target.style.border = `1px solid ${cardBorder}`)}
                   />
                 </div>
 
-                {/* Category filter — product_category, matches frontend "Category" dropdown */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Category</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: textSecondary }}>Category</label>
                   <select
                     value={modalFilters.productCategory}
                     onChange={(e) => setModalFilters((f) => ({ ...f, productCategory: e.target.value }))}
-                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${cardBorder}`, fontSize: 13, background: panelBg, color: textPrimary }}
                   >
                     <option value="all">All</option>
                     {["consumer", "gaming", "business", "enterprise"].map((c) => (
@@ -685,13 +736,12 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   </select>
                 </div>
 
-                {/* Type filter — category_code, matches frontend "Type" dropdown */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Type</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: textSecondary }}>Type</label>
                   <select
                     value={modalFilters.categoryCode}
                     onChange={(e) => setModalFilters((f) => ({ ...f, categoryCode: e.target.value }))}
-                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${cardBorder}`, fontSize: 13, background: panelBg, color: textPrimary }}
                   >
                     <option value="all">All</option>
                     {clusterSummary?.top_categories.map(([name]: [string, number]) => (
@@ -700,13 +750,12 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   </select>
                 </div>
 
-                {/* Brand filter — matches frontend "Brand" dropdown */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Brand</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: textSecondary }}>Brand</label>
                   <select
                     value={modalFilters.brand}
                     onChange={(e) => setModalFilters((f) => ({ ...f, brand: e.target.value }))}
-                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${cardBorder}`, fontSize: 13, background: panelBg, color: textPrimary }}
                   >
                     <option value="all">All</option>
                     {clusterSummary?.top_brands.map(([name]: [string, number]) => (
@@ -715,13 +764,12 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   </select>
                 </div>
 
-                {/* Sort order — matches frontend sort options */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: "#4a5568" }}>Sort order</label>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: textSecondary }}>Sort order</label>
                   <select
                     value={modalFilters.sortOrder}
                     onChange={(e) => setModalFilters((f) => ({ ...f, sortOrder: e.target.value }))}
-                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #d0d8e4", fontSize: 13, background: "white" }}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${cardBorder}`, fontSize: 13, background: panelBg, color: textPrimary }}
                   >
                     {SORT_OPTIONS.map(({ value, label }) => (
                       <option key={value} value={value}>{label}</option>
@@ -737,11 +785,10 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                   {modalFeedback}
                 </span>
               )}
-              <button className="btn btn-sm btn-secondary" onClick={() => setRenameClusterId(null)}>
+              <button style={{ background: isDark ? "#334155" : "#f0f4f8", border: "none", borderRadius: 6, padding: "6px 18px", color: textSecondary, fontWeight: 500, cursor: "pointer" }} onClick={() => setRenameClusterId(null)}>
                 Cancel
               </button>
               <button
-                className="btn btn-sm btn-primary"
                 style={{ background: "#0076CE", border: "none", color: "white", borderRadius: 6, padding: "6px 18px", fontWeight: 600, cursor: "pointer" }}
                 onClick={saveClusterConfig}
                 disabled={modalSaving}
@@ -762,11 +809,11 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
             {rules.map((rule) => (
-              <div key={rule.rule_name} style={{ background: "#f8fafc", border: "1px solid #e8ecf0", borderRadius: 10, padding: 16 }}>
+              <div key={rule.rule_name} style={{ background: panelBg, border: `1px solid ${cardBorder}`, borderRadius: 10, padding: 16 }}>
                 <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#0076CE", marginBottom: 4, fontFamily: "monospace" }}>
                   {rule.rule_name}
                 </div>
-                <div style={{ fontSize: "0.78rem", color: "#6b7a8d", marginBottom: 12, lineHeight: 1.5 }}>
+                <div style={{ fontSize: "0.78rem", color: textMuted, marginBottom: 12, lineHeight: 1.5 }}>
                   {rule.description}
                 </div>
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -776,14 +823,14 @@ function ClusterContent({ data }: { data: ClustersResponse }) {
                     onChange={(e) => setRuleEdits((prev) => ({ ...prev, [rule.rule_name]: e.target.value }))}
                     style={{
                       flex: 1, padding: "6px 10px", borderRadius: 6,
-                      border: "1px solid #d0d8e4", fontSize: 13, outline: "none",
+                      border: `1px solid ${cardBorder}`, fontSize: 13, outline: "none",
+                      background: cardBg, color: textPrimary,
                     }}
                     onFocus={(e) => (e.target.style.border = "1px solid #0076CE")}
-                    onBlur={(e) => (e.target.style.border = "1px solid #d0d8e4")}
+                    onBlur={(e) => (e.target.style.border = `1px solid ${cardBorder}`)}
                     step="any"
                   />
                   <button
-                    className="btn btn-sm btn-primary"
                     style={{ background: "#0076CE", border: "none", borderRadius: 6, padding: "6px 14px", color: "white", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
                     onClick={() => saveRule(rule.rule_name)}
                     disabled={ruleSaving[rule.rule_name]}

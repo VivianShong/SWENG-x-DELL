@@ -15,16 +15,25 @@ function MiniLineChart({
   title,
   data,
   energyColor = "#0076CE",
-  co2Color = "#22c55e"
+  co2Color = "#22c55e",
+  theme = "light",
 }: {
   title: string;
   data: HistoryPoint[];
   energyColor?: string;
   co2Color?: string;
+  theme?: string;
 }) {
   const width = 900;
   const height = 340;
   const padding = 60;
+
+  const isDark = theme === "dark";
+  const svgBg = isDark ? "#0f172a" : "#f8fafc";
+  const gridColor = isDark ? "#334155" : "#e2e8f0";
+  const axisColor = isDark ? "#475569" : "#b8c4d6";
+  const labelColor = isDark ? "#94a3b8" : "#8a97a8";
+  const titleColor = isDark ? "#94a3b8" : "#4a5568";
 
   const safeData =
     data.length > 0
@@ -73,11 +82,11 @@ function MiniLineChart({
       <div className="section-title">{title}</div>
       <div className="section-divider"></div>
 
-      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#4a5568", marginBottom: "10px" }}>
+      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: titleColor, marginBottom: "10px" }}>
         Trend of estimated Energy and CO₂ over time
       </div>
 
-      <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: "#4a5568" }}>
+      <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: titleColor }}>
         <span>
           <span style={{ display: "inline-block", width: 12, height: 12, background: energyColor, borderRadius: 999, marginRight: 8 }}></span>
           Energy (J)
@@ -89,19 +98,19 @@ function MiniLineChart({
       </div>
 
       <div style={{ overflowX: "auto" }}>
-        <svg width={width} height={height} style={{ width: "100%", minWidth: 700, background: "#f8fafc", borderRadius: 12 }}>
+        <svg width={width} height={height} style={{ width: "100%", minWidth: 700, background: svgBg, borderRadius: 12 }}>
           {tickValues.map((tick, i) => {
             const y = yFor(tick);
             return (
               <g key={`tick-${i}`}>
-                <line x1={padding} y1={y} x2={width - padding} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
-                <text x={padding - 10} y={y + 4} textAnchor="end" fontSize="11" fill="#8a97a8">{tick.toFixed(2)}</text>
+                <line x1={padding} y1={y} x2={width - padding} y2={y} stroke={gridColor} strokeDasharray="4 4" />
+                <text x={padding - 10} y={y + 4} textAnchor="end" fontSize="11" fill={labelColor}>{tick.toFixed(2)}</text>
               </g>
             );
           })}
 
-          <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#b8c4d6" strokeWidth="1.5" />
-          <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="#b8c4d6" strokeWidth="1.5" />
+          <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke={axisColor} strokeWidth="1.5" />
+          <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke={axisColor} strokeWidth="1.5" />
 
           <path d={energyPath} fill="none" stroke={energyColor} strokeWidth="3" />
           <path d={co2Path} fill="none" stroke={co2Color} strokeWidth="3" />
@@ -111,15 +120,15 @@ function MiniLineChart({
               <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />
               <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />
               {i % labelStep === 0 && (
-                <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill="#8a97a8" transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
+                <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill={labelColor} transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
                   {d.time}
                 </text>
               )}
             </g>
           ))}
 
-          <text x={width / 2} y={height - 1} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568">Time</text>
-          <text x={18} y={height / 2} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568" transform={`rotate(-90 18 ${height / 2})`}>Energy / CO₂</text>
+          <text x={width / 2} y={height - 1} textAnchor="middle" fontSize="13" fontWeight="600" fill={titleColor}>Time</text>
+          <text x={18} y={height / 2} textAnchor="middle" fontSize="13" fontWeight="600" fill={titleColor} transform={`rotate(-90 18 ${height / 2})`}>Energy / CO₂</text>
         </svg>
       </div>
     </div>
@@ -154,6 +163,17 @@ export default function Dashboard() {
   const [totalUsers, setTotalUsers] = useState(0);
   const [viewedUser, setViewedUser] = useState("");
   const [showModal, setShowModal] = useState(false);
+  const [theme, setTheme] = useState("light");
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("theme");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (savedTheme) setTheme(savedTheme);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     const fetchSessions = async () => {
@@ -238,10 +258,10 @@ export default function Dashboard() {
     <>
       <style>{`
         * { font-family: 'Inter', sans-serif; }
-        body { background-color: #f5f7fa; color: #1a1a2e; }
+        body { background-color: ${theme === "dark" ? "#0f172a" : "#f5f7fa"}; color: ${theme === "dark" ? "#f1f5f9" : "#1a1a2e"}; }
 
         .navbar-custom {
-          background: #ffffff;
+          background: ${theme === "dark" ? "#1e293b" : "#ffffff"};
           padding: 14px 32px;
           box-shadow: 0 1px 12px rgba(0,0,0,0.08);
           display: flex;
@@ -298,8 +318,8 @@ export default function Dashboard() {
           border-radius: 8px;
           padding: 8px 14px;
           font-size: 0.9rem;
-          color: #0d1b2a;
-          background: #f8fafc;
+          color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"};
+          background: ${theme === "dark" ? "#0f172a" : "#f8fafc"};
           outline: none;
           cursor: pointer;
           min-width: 200px;
@@ -334,7 +354,7 @@ export default function Dashboard() {
           font-weight: 600;
           margin-bottom: 8px;
         }
-        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: #0d1b2a; }
+        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"}; }
         .stat-card-sub { font-size: 0.82rem; color: #a0aab4; margin-top: 4px; }
 
         .section-card {
@@ -397,18 +417,6 @@ export default function Dashboard() {
         }
         .btn-info-toggle:hover { background: #005fa3; }
 
-        .dot-live {
-          display: inline-block;
-          width: 8px; height: 8px;
-          border-radius: 50%;
-          background: #22c55e;
-          animation: pulse 1.5s infinite;
-        }
-        @keyframes pulse {
-          0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34,197,94,0.4); }
-          50% { opacity: 0.7; box-shadow: 0 0 0 4px rgba(34,197,94,0); }
-        }
-
         .modal-overlay {
           position: fixed; inset: 0;
           background: rgba(0,0,0,0.35);
@@ -452,6 +460,19 @@ export default function Dashboard() {
           margin-top: 20px;
         }
         .modal-close-btn:hover { background: #e2e8f0; }
+
+        .stat-card,
+        .section-card,
+        .user-select-wrapper,
+        .modal-box {
+          background: ${theme === "dark" ? "#1e293b" : "#ffffff"};
+          color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"};
+          border: 1px solid ${theme === "dark" ? "#334155" : "#e8ecf0"};
+        }
+
+        .page-title, .section-title {
+          color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"};
+        }
       `}</style>
 
       {/* Navbar */}
@@ -461,6 +482,22 @@ export default function Dashboard() {
           Dell User Context Engine
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <button
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            style={{
+              background: "#0076CE",
+              color: "#fff",
+              borderRadius: 50,
+              padding: "9px 20px",
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              border: "none",
+              cursor: "pointer",
+              fontFamily: "'Inter', sans-serif",
+            }}
+          >
+            {theme === "light" ? "🌙 Dark" : "☀️ Light"}
+          </button>
           <a
             href="/clusters"
             style={{
@@ -538,7 +575,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <MiniLineChart title="📈 All Users Energy & CO₂ Trend Over Time" data={allUsersHistory} />
+        <MiniLineChart title="📈 All Users Energy & CO₂ Trend Over Time" data={allUsersHistory} theme={theme} />
 
         {/* Stat Cards */}
         <div className="row g-4 mb-4">
@@ -620,7 +657,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <MiniLineChart title={`📈 User ${viewedUser} Energy & CO₂ Trend Over Time`} data={selectedHistory} />
+        <MiniLineChart title={`📈 User ${viewedUser} Energy & CO₂ Trend Over Time`} data={selectedHistory} theme={theme} />
 
         {/* Personas */}
         <div className="section-card">
@@ -651,16 +688,6 @@ export default function Dashboard() {
           }
         </div>
 
-        {/* Event Stream */}
-        <div className="section-card">
-          <div className="section-title">
-            <span className="dot-live"></span> Event Stream
-          </div>
-          <div className="section-divider"></div>
-          <div style={{ background: '#f8fafc', border: '1px dashed #d0d8e4', borderRadius: '10px', padding: '14px 20px', fontSize: '0.85rem', color: '#a0aab4', fontStyle: 'italic' }}>
-            Kafka events will appear here later.
-          </div>
-        </div>
       </div>
 
       {/* Modal */}
