@@ -23,10 +23,10 @@ class DellLoyalCustomerRule(PersonaRule):
         super().__init__("dell loyal customer")
 
     def evaluate(self, user_stats: Dict[str, Any]) -> bool:
-        event_count = user_stats.get("event_count")
+        event_count = user_stats.get("event_count", 0)
         if event_count == 0:
             return False
-        dell_clicks = user_stats.get("dell_clicks")
+        dell_clicks = user_stats.get("dell_clicks", 0)
         percentage = (dell_clicks / event_count) * 100
 
         return percentage >= 80
@@ -40,7 +40,7 @@ class HighValueCustomerRule(PersonaRule):
 
     def evaluate(self, user_stats: Dict[str, Any]) -> bool:
         HIGH_VALUE_CLICK_THRESHOLD = 5
-        return user_stats["high_value_clicks"] >= HIGH_VALUE_CLICK_THRESHOLD
+        return user_stats.get("high_value_clicks", 0) >= HIGH_VALUE_CLICK_THRESHOLD
 
 
 class GamerRule(PersonaRule):
@@ -51,7 +51,7 @@ class GamerRule(PersonaRule):
 
     def evaluate(self, user_stats: Dict[str, Any]) -> bool:
         GAMING_CLICK_THRESHOLD = 5
-        return user_stats["gaming_clicks"] >= GAMING_CLICK_THRESHOLD
+        return user_stats.get("gaming_clicks", 0) >= GAMING_CLICK_THRESHOLD
 
 
 class RulesEngine:

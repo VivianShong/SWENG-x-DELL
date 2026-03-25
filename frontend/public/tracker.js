@@ -8,7 +8,21 @@ console.log("[Tracker] Loaded");
   }
 
   async function init() {
+    // Register energy event delegation immediately — before any async work —
+    // so clicks are never missed while checkSessionCookies is in flight.
+    document.addEventListener("click", (e) => {
+      if (!hasConsent()) return;
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const energyTarget = target.closest('[data-energy-event]');
+      if (energyTarget) {
+        sendEnergyEvent(energyTarget.dataset.energyEvent);
+      }
+    });
+
     await checkSessionCookies();
+
+    sendEnergyEvent('page_load');
 
     function emitEvent(event) {
       console.log("[Tracker Event]", event);
@@ -42,6 +56,11 @@ console.log("[Tracker] Loaded");
       return toReturn;
     }
 
+    function getRecommendation() {
+      const recOn = localStorage.getItem('recommendation_on');
+      return recOn === 'false' ? 'off' : 'on';
+    }
+
     function emitProductViewEvent(product) {
       const event = {
         event_time: new Date().toISOString(),
@@ -55,6 +74,7 @@ console.log("[Tracker] Loaded");
           name: product.name,
           description: product.description
         },
+        recommendation: getRecommendation(),
         // user_id: parseInt(userId),
         // user_session: sessionId
       };
@@ -151,6 +171,7 @@ console.log("[Tracker] Loaded");
           product_category: productClicked["product_category"],
           brand: productClicked["brand"],
           price: productClicked["price"],
+          recommendation: getRecommendation(),
           // user_id: parseInt(userId),
           // user_session: sessionId,
           product_details: {
@@ -177,6 +198,7 @@ console.log("[Tracker] Loaded");
           product_category: productClicked["product_category"],
           brand: productClicked["brand"],
           price: productClicked["price"],
+          recommendation: getRecommendation(),
           // user_id: parseInt(userId),
           // user_session: sessionId,
           product_details: {
@@ -215,15 +237,26 @@ console.log("[Tracker] Loaded");
 })();
 
 function sendEventToIngest(event) {
-  console.log("sending kafka event"); 
+  const sessionCookie = document.cookie.match(/(?:^|; )session_id=([^;]*)/);
+  const userCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
+  console.log("[Ingest] Sending event:", event.event_type,
+    "| session:", sessionCookie ? sessionCookie[1] : "MISSING",
+    "| user:", userCookie ? userCookie[1] : "MISSING"
+  );
 
   fetch("/api/events", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(event),
     credentials: 'include'
+  }).then(res => {
+    if (!res.ok) {
+      console.error("[Ingest] Server rejected event:", event.event_type, "- HTTP", res.status);
+    } else {
+      console.log("[Ingest] Event accepted:", event.event_type, "- HTTP", res.status);
+    }
   }).catch(err => {
-    console.error("[Ingest Error]", err);
+    console.error("[Ingest] Network error:", err);
   });
 }
 
@@ -272,12 +305,17 @@ async function checkSessionCookies() {
 }
 
 function sendEnergyEvent(eventType) {
-  if (localStorage.getItem("cookieConsent") !== "accepted") return;
+  if (localStorage.getItem("cookieConsent") !== "accepted") {
+    console.log("[Energy] Skipped (no consent):", eventType);
+    return;
+  }
   const recOn = localStorage.getItem('recommendation_on');
+  const recommendation = recOn === 'false' ? 'off' : 'on';
+  console.log("[Energy]", eventType, "| recommendation:", recommendation);
   sendEventToIngest({
     event_type: eventType,
     event_time: new Date().toISOString(),
-    recommendation: recOn === 'false' ? 'off' : 'on',
+    recommendation,
   });
 }
 

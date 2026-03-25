@@ -402,9 +402,9 @@ def upsert_user_features(conn, events: list) -> None:
         "high_value_click_count= user_features.high_value_click_count+ EXCLUDED.high_value_click_count",
         "gaming_click_count    = user_features.gaming_click_count    + EXCLUDED.gaming_click_count",
         "total_price           = user_features.total_price           + EXCLUDED.total_price",
-        # avg_price recomputed from running totals
-        "avg_price = (user_features.total_price + EXCLUDED.total_price)"
-        " / NULLIF(user_features.total_events + EXCLUDED.total_events, 0)",
+        # avg_price recomputed from running totals (COALESCE guards against 0/0 → NULL)
+        "avg_price = COALESCE((user_features.total_price + EXCLUDED.total_price)"
+        " / NULLIF(user_features.total_events + EXCLUDED.total_events, 0), 0)",
         "last_updated = NOW()",
     ]
     for col in cat_cols + pc_cols:

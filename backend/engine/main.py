@@ -334,7 +334,7 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             "button_press": 0.03,   # general UI click
             "cart":         0.04,   # add-to-cart action
             "buy":          0.04,   # purchase action
-            "pagination":   0.02,   # paginate product list (partial re-render)
+            "pagination":   0.05,   # paginate product list (partial re-render)
         }
         CO2_PER_JOULE = 0.05  # grams of CO2 per Joule
 
@@ -374,16 +374,16 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             stats["high_value_products_viewed"] += 1
             stats["high_value_clicks"] = stats.get("high_value_clicks", 0) + 1
 
-        description = (event.get("product_details") or {}).get("description", "").lower()
-        category_for_gaming = event.get("category_code", "")
+        description = ((event.get("product_details") or {}).get("description") or "").lower()
+        category_for_gaming = event.get("category_code") or ""
         if "gaming" in description or "gaming" in category_for_gaming.lower():
             stats["gaming_clicks"] = stats.get("gaming_clicks", 0) + 1
 
         recommendation = (event.get("recommendation") or "off").lower()
         if recommendation == "on":
-            stats["recommendation_on_clicks"] += 1
+            stats["recommendation_on_clicks"] = stats.get("recommendation_on_clicks", 0) + 1
         else:
-            stats["recommendation_off_clicks"] += 1
+            stats["recommendation_off_clicks"] = stats.get("recommendation_off_clicks", 0) + 1
 
         stats["energy_joules_total"] += event_energy
         stats["co2_grams_total"] += event_energy * CO2_PER_JOULE
@@ -399,16 +399,16 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             history[-1]["energy"] = round(stats["energy_joules_total"], 4)
             history[-1]["co2"] = round(stats["co2_grams_total"], 4)
             history[-1]["total_events"] = stats["total_events"]
-            history[-1]["recommendation_on_clicks"] = stats["recommendation_on_clicks"]
-            history[-1]["recommendation_off_clicks"] = stats["recommendation_off_clicks"]
+            history[-1]["recommendation_on_clicks"] = stats.get("recommendation_on_clicks", 0)
+            history[-1]["recommendation_off_clicks"] = stats.get("recommendation_off_clicks", 0)
         else:
             history.append({
                 "time": bucket,
                 "energy": round(stats["energy_joules_total"], 4),
                 "co2": round(stats["co2_grams_total"], 4),
                 "total_events": stats["total_events"],
-                "recommendation_on_clicks": stats["recommendation_on_clicks"],
-                "recommendation_off_clicks": stats["recommendation_off_clicks"],
+                "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
             })
         stats["sustainability_history"] = history[-40:]
 
