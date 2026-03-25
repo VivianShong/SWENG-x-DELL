@@ -76,6 +76,7 @@ export default function ClustersPage() {
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (savedTheme) setTheme(savedTheme);
   }, []);
 

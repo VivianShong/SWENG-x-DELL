@@ -167,6 +167,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (savedTheme) setTheme(savedTheme);
   }, []);
 
