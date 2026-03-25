@@ -7,11 +7,13 @@ import os
 import uuid
 import time
 from pydantic import BaseModel
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 import logging
 import redis
 import psycopg2
 import dotenv
+
+from recommender import ItemItemRecommender
 
 # Show logs in the Docker console so we can see events coming through
 logging.basicConfig(level=logging.INFO)
@@ -33,9 +35,42 @@ class Event(BaseModel):
     product_category: Optional[str] = None
     # Extra interaction details (e.g. click metadata)
     interaction: Optional[Dict[str, Any]] = None
+    recommendation: Optional[str] = "off"
 
 
 app = FastAPI()
+
+# Module-level recommender instance — trained lazily from the DB on first use
+_recommender = ItemItemRecommender()
+
+
+def _train_recommender() -> None:
+    """Fetch buy events with k-means cluster assignments and (re-)train the recommender."""
+    conn = _get_pg()
+    if not conn:
+        logger.warning("Cannot train recommender: PostgreSQL not available")
+        return
+    try:
+        with conn.cursor() as cur:
+            # LEFT JOIN so buy events without a cluster assignment are still included
+            cur.execute("""
+                SELECT re.user_id, re.product_id, uc.cluster_id
+                FROM raw_events re
+                LEFT JOIN user_clusters uc ON uc.user_session = re.user_session
+                WHERE re.event_type = 'buy'
+                  AND re.user_id IS NOT NULL
+                  AND re.product_id IS NOT NULL
+            """)
+            rows = cur.fetchall()
+
+        buy_events = [(int(r[0]), int(r[1])) for r in rows]
+        cluster_events = [
+            (int(r[0]), int(r[1]), int(r[2])) for r in rows if r[2] is not None
+        ]
+        _recommender.train(buy_events, cluster_events=cluster_events or None)
+    except Exception as exc:
+        logger.error("Failed to train recommender: %s", exc)
+
 
 # Allow frontend (different port) to call this backend
 app.add_middleware(
@@ -350,7 +385,14 @@ def get_summary(user_session: str):
                 "category_distribution": stats.get("category_distribution", {}),
                 "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
                 "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
-                "average_product_price": stats.get("average_product_price", 0)
+                "average_product_price": stats.get("average_product_price", 0),
+                "energy_joules_total": stats.get("energy_joules_total", 0),
+                "co2_grams_total": stats.get("co2_grams_total", 0),
+                "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
+                "estimated_energy_per_click_joules": stats.get("estimated_energy_per_click_joules", 0.05),
+                "estimated_co2_per_click_grams": stats.get("estimated_co2_per_click_grams", 0.0025),
+                "sustainability_history": stats.get("sustainability_history", [])
             },
             "last_updated": last_updated,
             "cache_latency_ms": round(redis_latency_ms, 2)
@@ -405,7 +447,14 @@ def get_sessions():
                     "category_distribution": stats.get("category_distribution", {}),
                     "total_product_value_viewed": stats.get("total_product_value_viewed", 0),
                     "high_value_products_viewed": stats.get("high_value_products_viewed", 0),
-                    "average_product_price": stats.get("average_product_price", 0)
+                    "average_product_price": stats.get("average_product_price", 0),
+                    "energy_joules_total": stats.get("energy_joules_total", 0),
+                    "co2_grams_total": stats.get("co2_grams_total", 0),
+                    "recommendation_on_clicks": stats.get("recommendation_on_clicks", 0),
+                    "recommendation_off_clicks": stats.get("recommendation_off_clicks", 0),
+                    "estimated_energy_per_click_joules": stats.get("estimated_energy_per_click_joules", 0.05),
+                    "estimated_co2_per_click_grams": stats.get("estimated_co2_per_click_grams", 0.0025),
+                    "sustainability_history": stats.get("sustainability_history", [])
                 },
                 "last_updated": last_updated
             })
@@ -652,63 +701,56 @@ def health_check():
         "kafka": "connected"
     }
 
-# Manual product mapping dictionary
-RECOMMENDATIONS = {
-    1: [7, 8],   # Inspiron 15 -> Wireless KB+Mouse, Docking Station (budget laptop accessories)
-    2: [8, 5],   # XPS 13 Plus -> Docking Station, 4K Monitor (ultrabook users want a desk setup)
-    3: [9],      # Alienware Aurora Desktop -> Alienware Curved Monitor (gaming ecosystem match)
-    4: [7, 8],   # Latitude 7440 Business -> Wireless KB+Mouse, Docking Station (business desk setup)
-    5: [2, 6],   # UltraSharp 4K Monitor -> XPS 13 Plus, Precision Workstation (monitor buyers need a machine)
-    6: [5, 7],   # Precision Workstation -> 4K Monitor, Wireless KB+Mouse (workstation needs peripherals)
-    7: [8, 5],   # Wireless KB+Mouse -> Docking Station, 4K Monitor (accessory bundle upsell)
-    8: [5, 7],   # Docking Station -> 4K Monitor, Wireless KB+Mouse (desk setup completion)
-    9: [3],      # Alienware Monitor -> Alienware Aurora Desktop (gaming brand pairing)
-    10: [6, 8],  # PowerEdge Server -> Precision Workstation, Docking Station (enterprise environment)
-}
-
 # GET endpoint to receive recommended products for user
 @app.get("/recommendations/{user_id}")
 def get_recommendations(user_id: str):
-    if not pg_client:
+    conn = _get_pg()
+    if not conn:
         raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
     try:
-        # Reconnect if the connection was lost
-        if pg_client.closed:
-            raise HTTPException(status_code=503, detail="PostgreSQL connection closed")
-        
-        with pg_client.cursor() as cur:
+        # Retrain if never trained or stale (default 24 h, set via RECOMMENDER_RETRAIN_HOURS)
+        if _recommender.is_stale():
+            _train_recommender()
+
+        with conn.cursor() as cur:
+            # Products this user has already bought
+            cur.execute(
+                "SELECT DISTINCT product_id FROM raw_events "
+                "WHERE event_type = 'buy' AND user_id = %s AND product_id IS NOT NULL",
+                (int(user_id),),
+            )
+            bought = [row[0] for row in cur.fetchall()]
+
+            # Most recent k-means cluster for this user (via their latest session)
             cur.execute("""
-                SELECT product_id
-                FROM raw_events
-                WHERE event_type = 'buy' AND user_id = %s
-                ORDER BY event_time desc
-                LIMIT 10;
-            """, (user_id,))
-            # Returns iterator with tuple for each column
-            rows = cur.fetchall()
+                SELECT uc.cluster_id
+                FROM user_clusters uc
+                JOIN raw_events re ON re.user_session = uc.user_session
+                WHERE re.user_id = %s
+                ORDER BY re.event_time DESC
+                LIMIT 1
+            """, (int(user_id),))
+            row = cur.fetchone()
+            cluster_id = int(row[0]) if row else None
 
-            # Calculates recommended product based on last 10 events
-            user_recs = {}
-            for row in rows:
-                if row[0] in RECOMMENDATIONS:
-                    for rec in RECOMMENDATIONS[row[0]]:
-                        if rec not in user_recs:
-                            user_recs[rec] = 1
-                        else:
-                            user_recs[rec] += 1
-            
-            # Check if nothing recommended
-            if not user_recs:
-                return {"recommendations": []}
+        recommendations = _recommender.recommend(bought, cluster_id=cluster_id, n=3)
+        return {"recommendations": recommendations}
 
-            # Return top three recommended products
-            top_recs = sorted(user_recs, key=user_recs.get, reverse=True)[:3]
-            return {"recommendations": top_recs}
-        
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Error fetching recommendations: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# POST endpoint to retrain the recommender model from the latest buy events
+@app.post("/recommendations/retrain")
+def retrain_recommender():
+    try:
+        _train_recommender()
+        return {"status": "ok", "trained": _recommender.is_trained}
+    except Exception as e:
+        logger.error("Error retraining recommender: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/new-session")

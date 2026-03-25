@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+from datetime import datetime
 
 import psycopg2
 import redis
@@ -311,6 +312,14 @@ def is_duplicate(fingerprint: str) -> bool:
     return was_set is None
 
 
+def minute_bucket(timestamp_str: str) -> str:
+    try:
+        dt = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+    except Exception:
+        dt = datetime.utcnow()
+    return dt.strftime("%H:%M")
+
+
 def update_user_stats_in_redis(user_session: str, event: dict, personas: set) -> None:
     """Incrementally update user stats in Redis, including weighted category interest."""
     try:
@@ -318,24 +327,46 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         existing_raw = redis_client.hget(redis_key, "stats")
         stats = json.loads(existing_raw) if existing_raw else _build_empty_stats(event.get("user_id"))
 
-        # Ensure category_interest exists for older Redis entries
+        # Energy cost per event type (Joules). CO2 ratio: 0.05 g/J.
+        ENERGY_PER_EVENT_TYPE = {
+            "page_load":    0.20,   # full page render: JS bundle, CSS, images
+            "view":         0.05,   # product page navigation
+            "button_press": 0.03,   # general UI click
+            "cart":         0.04,   # add-to-cart action
+            "buy":          0.04,   # purchase action
+            "pagination":   0.02,   # paginate product list (partial re-render)
+        }
+        CO2_PER_JOULE = 0.05  # grams of CO2 per Joule
+
+        # Ensure fields added by energy tracking exist for older Redis entries
         if "category_interest" not in stats:
             stats["category_interest"] = {}
+        if "energy_joules_total" not in stats:
+            stats["energy_joules_total"] = 0
+            stats["co2_grams_total"] = 0
+            stats["recommendation_on_clicks"] = 0
+            stats["recommendation_off_clicks"] = 0
+            stats["sustainability_history"] = []
 
         event_type = event.get("event_type", "view")
+        event_energy = ENERGY_PER_EVENT_TYPE.get(event_type, 0.03)
         weight = EVENT_WEIGHTS.get(event_type, 1)
 
         stats["total_events"] += 1
         stats["event_count"] = stats["total_events"]
 
-        brand = (event.get("brand") or "unknown").lower()
-        stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
-        if brand == "dell":
-            stats["dell_clicks"] = stats.get("dell_clicks", 0) + 1
+        # Only update product-specific stats when the event carries product data
+        NON_PRODUCT_EVENT_TYPES = {"page_load", "pagination"}
+        if event_type not in NON_PRODUCT_EVENT_TYPES and event.get("brand"):
+            brand = event["brand"].lower()
+            stats["brand_distribution"][brand] = stats["brand_distribution"].get(brand, 0) + 1
+            if brand == "dell":
+                stats["dell_clicks"] = stats.get("dell_clicks", 0) + 1
 
-        category = event.get("category_code") or "unknown"
-        stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
-        stats["category_interest"][category] = stats["category_interest"].get(category, 0) + weight
+        if event_type not in NON_PRODUCT_EVENT_TYPES and event.get("category_code"):
+            category = event["category_code"]
+            stats["category_distribution"][category] = stats["category_distribution"].get(category, 0) + 1
+            stats["category_interest"][category] = stats["category_interest"].get(category, 0) + weight
 
         price = event.get("price") or 0
         stats["total_product_value_viewed"] += price
@@ -344,13 +375,42 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             stats["high_value_clicks"] = stats.get("high_value_clicks", 0) + 1
 
         description = (event.get("product_details") or {}).get("description", "").lower()
-        if "gaming" in description or "gaming" in category.lower():
+        category_for_gaming = event.get("category_code", "")
+        if "gaming" in description or "gaming" in category_for_gaming.lower():
             stats["gaming_clicks"] = stats.get("gaming_clicks", 0) + 1
+
+        recommendation = (event.get("recommendation") or "off").lower()
+        if recommendation == "on":
+            stats["recommendation_on_clicks"] += 1
+        else:
+            stats["recommendation_off_clicks"] += 1
+
+        stats["energy_joules_total"] += event_energy
+        stats["co2_grams_total"] += event_energy * CO2_PER_JOULE
 
         stats["average_product_price"] = (
             stats["total_product_value_viewed"] / stats["total_events"]
             if stats["total_events"] > 0 else 0
         )
+
+        bucket = minute_bucket(event.get("event_time", ""))
+        history = stats.get("sustainability_history", [])
+        if history and history[-1]["time"] == bucket:
+            history[-1]["energy"] = round(stats["energy_joules_total"], 4)
+            history[-1]["co2"] = round(stats["co2_grams_total"], 4)
+            history[-1]["total_events"] = stats["total_events"]
+            history[-1]["recommendation_on_clicks"] = stats["recommendation_on_clicks"]
+            history[-1]["recommendation_off_clicks"] = stats["recommendation_off_clicks"]
+        else:
+            history.append({
+                "time": bucket,
+                "energy": round(stats["energy_joules_total"], 4),
+                "co2": round(stats["co2_grams_total"], 4),
+                "total_events": stats["total_events"],
+                "recommendation_on_clicks": stats["recommendation_on_clicks"],
+                "recommendation_off_clicks": stats["recommendation_off_clicks"],
+            })
+        stats["sustainability_history"] = history[-40:]
 
         redis_client.hset(redis_key, mapping={
             "personas": json.dumps(list(personas)),
@@ -372,7 +432,6 @@ def process_event_in_redis(event: dict) -> None:
     try:
         event_time_str = event.get("event_time")
         if event_time_str:
-            from datetime import datetime
             try:
                 event_time = datetime.fromisoformat(event_time_str.replace('Z', '+00:00'))
                 latency_ms = (datetime.now(event_time.tzinfo) - event_time).total_seconds() * 1000

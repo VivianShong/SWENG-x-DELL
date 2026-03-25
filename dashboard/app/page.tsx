@@ -1,52 +1,230 @@
 "use client"
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-export default function Dashboard() {
-  const [users, setUsers] = useState<any[]>([]);
-  const [totalUsers, setTotalUsers] = useState(0);
-  const [viewedUser, setViewedUser] = useState("");
-  const [personas, setPersonas] = useState([]);
-  const [totalEvents, setTotalEvents] = useState(0);
-  const [highValueProductsViewed, setHighValueProductsViewed] = useState(0);
-  const [averagePrice, setAveragePrice] = useState(0);
-  const [brandDistribution, setBrandDistribution] = useState({});
-  const [clusterId, setClusterId] = useState<number | null>(null);
-  const [showModal, setShowModal] = useState(false);
+type HistoryPoint = {
+  time: string;
+  energy: number;
+  co2: number;
+  total_events: number;
+  recommendation_on_clicks: number;
+  recommendation_off_clicks: number;
+};
 
-  const fetchSessions = async () => {
-    const res = await fetch("http://localhost:8010/sessions");
-    const data = await res.json();
-    const sorted = [...(data["users"] ?? [])].sort((a, b) => a["user_id"] - b["user_id"]);
-    setUsers(sorted);
-    setTotalUsers(data["total_users"]);
+function MiniLineChart({
+  title,
+  data,
+  energyColor = "#0076CE",
+  co2Color = "#22c55e"
+}: {
+  title: string;
+  data: HistoryPoint[];
+  energyColor?: string;
+  co2Color?: string;
+}) {
+  const width = 900;
+  const height = 340;
+  const padding = 60;
+
+  const safeData =
+    data.length > 0
+      ? data
+      : [
+          {
+            time: "00:00",
+            energy: 0,
+            co2: 0,
+            total_events: 0,
+            recommendation_on_clicks: 0,
+            recommendation_off_clicks: 0
+          }
+        ];
+
+  const maxValue = Math.max(
+    ...safeData.map((d) => Math.max(Number(d.energy || 0), Number(d.co2 || 0))),
+    1
+  );
+
+  const xFor = (index: number) => {
+    if (safeData.length === 1) return padding;
+    return padding + (index * (width - padding * 2)) / (safeData.length - 1);
   };
 
+  const yFor = (value: number) => {
+    return height - padding - (value / maxValue) * (height - padding * 2);
+  };
+
+  const energyPath = safeData
+    .map((d, i) => `${i === 0 ? "M" : "L"} ${xFor(i)} ${yFor(Number(d.energy || 0))}`)
+    .join(" ");
+
+  const co2Path = safeData
+    .map((d, i) => `${i === 0 ? "M" : "L"} ${xFor(i)} ${yFor(Number(d.co2 || 0))}`)
+    .join(" ");
+
+  const yTicks = 5;
+  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue / yTicks) * i);
+
+  const labelStep =
+    safeData.length > 18 ? 4 : safeData.length > 10 ? 2 : 1;
+
+  return (
+    <div className="section-card">
+      <div className="section-title">{title}</div>
+      <div className="section-divider"></div>
+
+      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#4a5568", marginBottom: "10px" }}>
+        Trend of estimated Energy and CO₂ over time
+      </div>
+
+      <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: "#4a5568" }}>
+        <span>
+          <span style={{ display: "inline-block", width: 12, height: 12, background: energyColor, borderRadius: 999, marginRight: 8 }}></span>
+          Energy (J)
+        </span>
+        <span>
+          <span style={{ display: "inline-block", width: 12, height: 12, background: co2Color, borderRadius: 999, marginRight: 8 }}></span>
+          CO₂ (g)
+        </span>
+      </div>
+
+      <div style={{ overflowX: "auto" }}>
+        <svg width={width} height={height} style={{ width: "100%", minWidth: 700, background: "#f8fafc", borderRadius: 12 }}>
+          {tickValues.map((tick, i) => {
+            const y = yFor(tick);
+            return (
+              <g key={`tick-${i}`}>
+                <line x1={padding} y1={y} x2={width - padding} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                <text x={padding - 10} y={y + 4} textAnchor="end" fontSize="11" fill="#8a97a8">{tick.toFixed(2)}</text>
+              </g>
+            );
+          })}
+
+          <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#b8c4d6" strokeWidth="1.5" />
+          <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="#b8c4d6" strokeWidth="1.5" />
+
+          <path d={energyPath} fill="none" stroke={energyColor} strokeWidth="3" />
+          <path d={co2Path} fill="none" stroke={co2Color} strokeWidth="3" />
+
+          {safeData.map((d, i) => (
+            <g key={`point-${i}`}>
+              <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />
+              <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />
+              {i % labelStep === 0 && (
+                <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill="#8a97a8" transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
+                  {d.time}
+                </text>
+              )}
+            </g>
+          ))}
+
+          <text x={width / 2} y={height - 1} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568">Time</text>
+          <text x={18} y={height / 2} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568" transform={`rotate(-90 18 ${height / 2})`}>Energy / CO₂</text>
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+interface UserStats {
+  total_events: number;
+  average_product_price: number;
+  high_value_products_viewed: number;
+  brand_distribution: Record<string, number>;
+  energy_joules_total?: number;
+  co2_grams_total?: number;
+  recommendation_on_clicks?: number;
+  recommendation_off_clicks?: number;
+  sustainability_history?: HistoryPoint[];
+}
+
+interface UserSession {
+  personas: string[];
+  cluster_id?: number | null;
+  statistics: UserStats;
+}
+
+interface User {
+  user_id: string | number;
+  sessions: UserSession[] | null;
+}
+
+export default function Dashboard() {
+  const [users, setUsers] = useState<User[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [viewedUser, setViewedUser] = useState("");
+  const [showModal, setShowModal] = useState(false);
+
   useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const res = await fetch("http://localhost:8010/sessions");
+        const data = await res.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sorted = [...(data["users"] ?? [])].sort((a: any, b: any) => Number(a["user_id"]) - Number(b["user_id"]));
+        setUsers(sorted);
+        setTotalUsers(data["total_users"]);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+
     fetchSessions();
     const interval = setInterval(fetchSessions, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    if (users.length > 0 && viewedUser === "") setViewedUser(users[0]["user_id"]);
+  const effectiveViewedUser = viewedUser || (users.length > 0 ? String(users[0].user_id) : "");
+
+  const currentUser = users.find((u) => String(u.user_id) === effectiveViewedUser);
+  const currentSession = currentUser?.sessions && currentUser.sessions.length > 0 ? currentUser.sessions[0] : null;
+
+  const personas = currentSession?.personas ?? [];
+  const totalEvents = currentSession?.statistics?.total_events ?? 0;
+  const averagePrice = currentSession?.statistics?.average_product_price ?? 0;
+  const highValueProductsViewed = currentSession?.statistics?.high_value_products_viewed ?? 0;
+  const brandDistribution = currentSession?.statistics?.brand_distribution ?? {};
+  const clusterId = currentSession?.cluster_id ?? null;
+  const energyTotal = currentSession?.statistics?.energy_joules_total ?? 0;
+  const co2Total = currentSession?.statistics?.co2_grams_total ?? 0;
+  const recommendationOnClicks = currentSession?.statistics?.recommendation_on_clicks ?? 0;
+  const recommendationOffClicks = currentSession?.statistics?.recommendation_off_clicks ?? 0;
+  const selectedHistory = currentSession?.statistics?.sustainability_history ?? [];
+
+  const allUsersHistory = useMemo(() => {
+    const byTime: Record<string, HistoryPoint> = {};
+    users.forEach((user) => {
+      (user.sessions || []).forEach((session: UserSession) => {
+        const history = session?.statistics?.sustainability_history || [];
+        history.forEach((point: HistoryPoint) => {
+          if (!byTime[point.time]) {
+            byTime[point.time] = { time: point.time, energy: 0, co2: 0, total_events: 0, recommendation_on_clicks: 0, recommendation_off_clicks: 0 };
+          }
+          byTime[point.time].energy += Number(point.energy || 0);
+          byTime[point.time].co2 += Number(point.co2 || 0);
+          byTime[point.time].total_events += Number(point.total_events || 0);
+          byTime[point.time].recommendation_on_clicks += Number(point.recommendation_on_clicks || 0);
+          byTime[point.time].recommendation_off_clicks += Number(point.recommendation_off_clicks || 0);
+        });
+      });
+    });
+    return Object.values(byTime).sort((a, b) => a.time.localeCompare(b.time));
   }, [users]);
 
-  useEffect(() => {
-    if (viewedUser != "") {
-      var data: any = {};
-      users.forEach((value) => {
-        if (value["user_id"] == viewedUser) data = value;
+  const allUsersTotals = useMemo(() => {
+    let events = 0, energy = 0, co2 = 0, recOn = 0, recOff = 0;
+    users.forEach((user) => {
+      (user.sessions || []).forEach((session: UserSession) => {
+        const stats = session?.statistics || {};
+        events += Number(stats.total_events || 0);
+        energy += Number(stats.energy_joules_total || 0);
+        co2 += Number(stats.co2_grams_total || 0);
+        recOn += Number(stats.recommendation_on_clicks || 0);
+        recOff += Number(stats.recommendation_off_clicks || 0);
       });
-      if (!data["sessions"]) return;
-      setPersonas(data["sessions"][0]["personas"]);
-      setTotalEvents(data["sessions"][0]["statistics"]["total_events"]);
-      setAveragePrice(data["sessions"][0]["statistics"]["average_product_price"]);
-      setHighValueProductsViewed(data["sessions"][0]["statistics"]["high_value_products_viewed"]);
-      setBrandDistribution(data["sessions"][0]["statistics"]["brand_distribution"]);
-      setClusterId(data["sessions"][0]["cluster_id"] ?? null);
-    }
-  }, [viewedUser, users]);
+    });
+    return { events, energy, co2, recOn, recOff };
+  }, [users]);
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setViewedUser(event.target.value);
@@ -54,9 +232,6 @@ export default function Dashboard() {
 
   return (
     <>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-
       <style>{`
         * { font-family: 'Inter', sans-serif; }
         body { background-color: #f5f7fa; color: #1a1a2e; }
@@ -311,13 +486,55 @@ export default function Dashboard() {
         {/* User Selector */}
         <div className="user-select-wrapper">
           <span className="user-select-label">👤 Select User</span>
-          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection">
+          <select className="user-select-dropdown" onChange={handleChange} name="selection" id="selection" value={effectiveViewedUser}>
             {users.map((item, key) => (
-              <option key={key} value={item["user_id"]}>{item["user_id"]}</option>
+              <option key={key} value={item.user_id}>{item.user_id}</option>
             ))}
           </select>
           <span style={{ color: '#a0aab4', fontSize: '0.85rem' }}>{totalUsers} users total</span>
         </div>
+
+        {/* All Users Summary */}
+        <div className="section-card">
+          <div className="section-title">🌍 All Users Summary</div>
+          <div className="section-divider"></div>
+          <div className="row g-4">
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">📊</div>
+                <div className="stat-card-label">All User Clicks</div>
+                <div className="stat-card-value">{allUsersTotals.events}</div>
+                <div className="stat-card-sub">Combined interactions</div>
+              </div>
+            </div>
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">⚡</div>
+                <div className="stat-card-label">All User Energy</div>
+                <div className="stat-card-value">{allUsersTotals.energy.toFixed(2)} J</div>
+                <div className="stat-card-sub">Estimated total energy</div>
+              </div>
+            </div>
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">🌿</div>
+                <div className="stat-card-label">All User CO₂</div>
+                <div className="stat-card-value">{allUsersTotals.co2.toFixed(3)} g</div>
+                <div className="stat-card-sub">Estimated emissions</div>
+              </div>
+            </div>
+            <div className="col-md-3">
+              <div className="stat-card">
+                <div className="stat-card-icon">🔀</div>
+                <div className="stat-card-label">Rec ON / OFF</div>
+                <div className="stat-card-value">{allUsersTotals.recOn} / {allUsersTotals.recOff}</div>
+                <div className="stat-card-sub">Comparison across all users</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <MiniLineChart title="📈 All Users Energy & CO₂ Trend Over Time" data={allUsersHistory} />
 
         {/* Stat Cards */}
         <div className="row g-4 mb-4">
@@ -355,7 +572,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Cluster ID card */}
+        {/* Cluster ID + Energy cards */}
         <div className="row g-4 mb-4">
           <div className="col-md-3">
             <div className="stat-card">
@@ -365,11 +582,45 @@ export default function Dashboard() {
               <div className="stat-card-sub">K-means segment</div>
             </div>
           </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">⚡</div>
+              <div className="stat-card-label">Energy</div>
+              <div className="stat-card-value">{energyTotal.toFixed(2)} J</div>
+              <div className="stat-card-sub">Selected user estimate</div>
+            </div>
+          </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">🌍</div>
+              <div className="stat-card-label">CO₂</div>
+              <div className="stat-card-value">{co2Total.toFixed(3)} g</div>
+              <div className="stat-card-sub">Selected user emissions</div>
+            </div>
+          </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">✅</div>
+              <div className="stat-card-label">Rec ON Clicks</div>
+              <div className="stat-card-value">{recommendationOnClicks}</div>
+              <div className="stat-card-sub">Recommendation enabled</div>
+            </div>
+          </div>
+          <div className="col-md-3">
+            <div className="stat-card">
+              <div className="stat-card-icon">⛔</div>
+              <div className="stat-card-label">Rec OFF Clicks</div>
+              <div className="stat-card-value">{recommendationOffClicks}</div>
+              <div className="stat-card-sub">Recommendation disabled</div>
+            </div>
+          </div>
         </div>
+
+        <MiniLineChart title={`📈 User ${viewedUser} Energy & CO₂ Trend Over Time`} data={selectedHistory} />
 
         {/* Personas */}
         <div className="section-card">
-          <div className="section-title">User - {viewedUser}'s Personas</div>
+          <div className="section-title">User - {effectiveViewedUser}&apos;s Personas</div>
           <div className="section-divider"></div>
           <div>
             {personas.length > 0

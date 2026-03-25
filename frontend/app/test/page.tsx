@@ -1,16 +1,24 @@
 'use client'
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
+import Icon from "../../components/Icon";
+
+interface Product {
+  id: number;
+  name: string;
+  imageSrc: string;
+  [key: string]: string | number;
+}
 
 export default function Home() {
-    const [products, setProducts] = useState([]);
+    const [products, setProducts] = useState<Product[]>([]);
     
       useEffect(() => {
         (async function () {
           const res = await fetch("/data/items.json");
           const data = await res.json();
           setProducts(data);
-          console.log(data);
         })();
     
       }, []);
@@ -23,7 +31,7 @@ export default function Home() {
         <div className="header-main">
           <div className="container">
             <a href="#" className="header-logo">
-              <img
+              <Image
                 src="/assets/images/logo/logo.svg"
                 alt="Anon's logo"
                 width={120}
@@ -40,22 +48,22 @@ export default function Home() {
               />
 
               <button className="search-btn">
-                <ion-icon name="search-outline"></ion-icon>
+                <Icon name="search-outline"></Icon>
               </button>
             </div>
 
             <div className="header-user-actions">
               <button className="action-btn">
-                <ion-icon name="person-outline"></ion-icon>
+                <Icon name="person-outline"></Icon>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="heart-outline"></ion-icon>
+                <Icon name="heart-outline"></Icon>
                 <span className="count">0</span>
               </button>
 
               <button className="action-btn">
-                <ion-icon name="bag-handle-outline"></ion-icon>
+                <Icon name="bag-handle-outline"></Icon>
                 <span className="count">0</span>
               </button>
             </div>
@@ -75,17 +83,19 @@ export default function Home() {
                 { products.map((item, key) => (
                   <div className="showcase" key={key}>
                     <div className="showcase-banner">
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
                         className="product-img default"
                         width={300}
+                        height={300}
                       />
-                      <img
+                      <Image
                         src={item["imageSrc"]}
                         alt={item["name"]}
                         className="product-img hover"
                         width={300}
+                        height={300}
                       />
 
                     </div>
@@ -102,11 +112,11 @@ export default function Home() {
                       </h3>
 
                       <div className="showcase-rating">
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star"></ion-icon>
-                        <ion-icon name="star-outline"></ion-icon>
-                        <ion-icon name="star-outline"></ion-icon>
+                        <Icon name="star"></Icon>
+                        <Icon name="star"></Icon>
+                        <Icon name="star"></Icon>
+                        <Icon name="star-outline"></Icon>
+                        <Icon name="star-outline"></Icon>
                       </div>
 
                       <div className="price-box">

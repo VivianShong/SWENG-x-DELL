@@ -9,6 +9,7 @@ export default function CookieBanner() {
     // Check if user has already accepted cookies
     const cookieConsent = localStorage.getItem('cookieConsent');
     if (!cookieConsent) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShowBanner(true);
     }
   }, []);
@@ -40,7 +41,7 @@ export default function CookieBanner() {
             </h2>
             <p className="text-base sm:text-lg text-gray-300 max-w-3xl">
               We use cookies to enhance your browsing experience, analyze site traffic,
-              and personalize content. By clicking "Accept", you consent to our use of cookies.
+              and personalize content. By clicking &quot;Accept&quot;, you consent to our use of cookies.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
