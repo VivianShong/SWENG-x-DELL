@@ -24,6 +24,7 @@ function MiniLineChart({
   co2Color?: string;
   theme?: string;
 }) {
+  const MAX_VISIBLE_POINTS = 20;
   const width = 900;
   const height = 340;
   const padding = 60;
@@ -35,7 +36,7 @@ function MiniLineChart({
   const labelColor = isDark ? "#94a3b8" : "#8a97a8";
   const titleColor = isDark ? "#94a3b8" : "#4a5568";
 
-  const safeData =
+  const normalisedData =
     data.length > 0
       ? data
       : [
@@ -48,6 +49,31 @@ function MiniLineChart({
             recommendation_off_clicks: 0
           }
         ];
+
+  const safeData =
+    normalisedData.length <= MAX_VISIBLE_POINTS
+      ? normalisedData
+      : Array.from({ length: MAX_VISIBLE_POINTS }, (_, bucketIndex) => {
+          const start = Math.floor((bucketIndex * normalisedData.length) / MAX_VISIBLE_POINTS);
+          const end = Math.floor(((bucketIndex + 1) * normalisedData.length) / MAX_VISIBLE_POINTS);
+          const bucket = normalisedData.slice(start, Math.max(start + 1, end));
+
+          const bucketLength = bucket.length || 1;
+          const firstPoint = bucket[0] ?? normalisedData[start];
+          const lastPoint = bucket[bucket.length - 1] ?? firstPoint;
+
+          return {
+            time:
+              firstPoint.time === lastPoint.time
+                ? firstPoint.time
+                : `${firstPoint.time}–${lastPoint.time}`,
+            energy: bucket.reduce((sum, point) => sum + Number(point.energy || 0), 0) / bucketLength,
+            co2: bucket.reduce((sum, point) => sum + Number(point.co2 || 0), 0) / bucketLength,
+            total_events: bucket.reduce((sum, point) => sum + Number(point.total_events || 0), 0),
+            recommendation_on_clicks: bucket.reduce((sum, point) => sum + Number(point.recommendation_on_clicks || 0), 0),
+            recommendation_off_clicks: bucket.reduce((sum, point) => sum + Number(point.recommendation_off_clicks || 0), 0)
+          };
+        });
 
   const maxValue = Math.max(
     ...safeData.map((d) => Math.max(Number(d.energy || 0), Number(d.co2 || 0))),
@@ -74,16 +100,15 @@ function MiniLineChart({
   const yTicks = 5;
   const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue / yTicks) * i);
 
-  const labelStep =
-    safeData.length > 18 ? 4 : safeData.length > 10 ? 2 : 1;
+  const labelStep = Math.max(1, Math.ceil(safeData.length / 8));
 
   return (
     <div className="section-card">
       <div className="section-title">{title}</div>
       <div className="section-divider"></div>
 
-      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: titleColor, marginBottom: "10px" }}>
-        Trend of estimated Energy and CO₂ over time
+      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#4a5568", marginBottom: "10px" }}>
+        Trend of estimated Energy and CO₂ over time {data.length > MAX_VISIBLE_POINTS ? `(aggregated into ${MAX_VISIBLE_POINTS} buckets)` : ""}
       </div>
 
       <div style={{ display: "flex", gap: "18px", marginBottom: "12px", fontSize: "0.88rem", color: titleColor }}>
@@ -117,8 +142,8 @@ function MiniLineChart({
 
           {safeData.map((d, i) => (
             <g key={`point-${i}`}>
-              <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />
-              <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />
+              {safeData.length <= 20 && <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />}
+              {safeData.length <= 20 && <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />}
               {i % labelStep === 0 && (
                 <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill={labelColor} transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
                   {d.time}
