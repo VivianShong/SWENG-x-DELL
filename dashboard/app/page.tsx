@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type HistoryPoint = {
   time: string;
@@ -28,6 +28,18 @@ function MiniLineChart({
   const width = 900;
   const height = 340;
   const padding = 60;
+  const tooltipTopSpace = 40;
+
+  type HoveredPoint = {
+    x: number;
+    y: number;
+    time: string;
+    energy: number;
+    co2: number;
+  };
+
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const parseTimeLabel = (value: string) => {
     const match = value.match(/(\d{1,2}):(\d{2})/);
@@ -139,6 +151,27 @@ function MiniLineChart({
     });
   }, [isAggregated, normalisedData, safeData]);
 
+  const [hoveredPoint, setHoveredPoint] = useState<HoveredPoint | null>(null);
+
+  const showTooltip = (
+    index: number,
+    point: HistoryPoint,
+    series: "energy" | "co2"
+  ) => {
+    const renderedSvgWidth = svgRef.current?.getBoundingClientRect().width ?? width;
+    const renderedSvgHeight = svgRef.current?.getBoundingClientRect().height ?? height;
+    const rawX = xFor(index);
+    const rawY = series === "energy" ? yFor(Number(point.energy || 0)) : yFor(Number(point.co2 || 0));
+
+    setHoveredPoint({
+      x: (rawX / width) * renderedSvgWidth,
+      y: (rawY / height) * renderedSvgHeight,
+      time: xAxisLabels[index] ?? point.time,
+      energy: Number(point.energy || 0),
+      co2: Number(point.co2 || 0)
+    });
+  };
+
   const labelStep = Math.max(1, Math.ceil(safeData.length / 8));
 
   return (
@@ -161,8 +194,14 @@ function MiniLineChart({
         </span>
       </div>
 
-      <div style={{ overflowX: "auto" }}>
-        <svg width={width} height={height} style={{ width: "100%", minWidth: 700, background: svgBg, borderRadius: 12 }}>
+      <div style={{ overflowX: "auto", overflowY: "visible" }}>
+        <div ref={chartContainerRef} style={{ position: "relative", width: "100%", minWidth: 700, paddingTop: tooltipTopSpace }}>
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${width} ${height}`}
+            preserveAspectRatio="xMinYMin meet"
+            style={{ width: "100%", height: "auto", background: "#f8fafc", borderRadius: 12, display: "block" }}
+          >
           {tickValues.map((tick, i) => {
             const y = yFor(tick);
             return (
@@ -181,8 +220,44 @@ function MiniLineChart({
 
           {safeData.map((d, i) => (
             <g key={`point-${i}`}>
-              {safeData.length <= 20 && <circle cx={xFor(i)} cy={yFor(Number(d.energy || 0))} r="5" fill={energyColor} />}
-              {safeData.length <= 20 && <circle cx={xFor(i)} cy={yFor(Number(d.co2 || 0))} r="5" fill={co2Color} />}
+              {safeData.length <= 20 && (
+                <>
+                  <circle
+                    cx={xFor(i)}
+                    cy={yFor(Number(d.energy || 0))}
+                    r="5"
+                    fill={energyColor}
+                  />
+                  <circle
+                    cx={xFor(i)}
+                    cy={yFor(Number(d.energy || 0))}
+                    r="12"
+                    fill="transparent"
+                    style={{ cursor: "pointer" }}
+                    onMouseEnter={() => showTooltip(i, d, "energy")}
+                    onMouseLeave={() => setHoveredPoint(null)}
+                  />
+                </>
+              )}
+              {safeData.length <= 20 && (
+                <>
+                  <circle
+                    cx={xFor(i)}
+                    cy={yFor(Number(d.co2 || 0))}
+                    r="5"
+                    fill={co2Color}
+                  />
+                  <circle
+                    cx={xFor(i)}
+                    cy={yFor(Number(d.co2 || 0))}
+                    r="12"
+                    fill="transparent"
+                    style={{ cursor: "pointer" }}
+                    onMouseEnter={() => showTooltip(i, d, "co2")}
+                    onMouseLeave={() => setHoveredPoint(null)}
+                  />
+                </>
+              )}
               {i % labelStep === 0 && (
                 <text x={xFor(i)} y={height - padding + 28} textAnchor="end" fontSize="11" fill="#8a97a8" transform={`rotate(-35 ${xFor(i)} ${height - padding + 28})`}>
                   {xAxisLabels[i]}
@@ -191,9 +266,56 @@ function MiniLineChart({
             </g>
           ))}
 
-          <text x={width / 2} y={height - 1} textAnchor="middle" fontSize="13" fontWeight="600" fill={titleColor}>Time</text>
-          <text x={18} y={height / 2} textAnchor="middle" fontSize="13" fontWeight="600" fill={titleColor} transform={`rotate(-90 18 ${height / 2})`}>Energy / CO₂</text>
+          {safeData.map((d, i) => {
+            const x = xFor(i);
+            const leftBoundary = i === 0 ? padding : (xFor(i - 1) + x) / 2;
+            const rightBoundary = i === safeData.length - 1 ? width - padding : (x + xFor(i + 1)) / 2;
+            // const hoverWidth = Math.max(12, rightBoundary - leftBoundary);
+
+            return (
+              <rect
+                key={`hover-zone-${i}`}
+                x={Math.max(padding, leftBoundary)}
+                y={padding}
+                width={Math.max(12, Math.min(width - padding, rightBoundary) - Math.max(padding, leftBoundary))}
+                height={height - padding * 2}
+                fill="transparent"
+                style={{ cursor: "pointer" }}
+                onMouseEnter={() => showTooltip(i, d, "energy")}
+                onMouseLeave={() => setHoveredPoint(null)}
+              />
+            );
+          })}
+
+          <text x={width / 2} y={height-6} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568">Time</text>
+          <text x={18} y={height / 2} textAnchor="middle" fontSize="13" fontWeight="600" fill="#4a5568" transform={`rotate(-90 18 ${height / 2})`}>Energy / CO₂</text>
         </svg>
+
+        {hoveredPoint && (
+          <div
+            style={{
+              position: "absolute",
+              left: hoveredPoint.x,
+              top: hoveredPoint.y + tooltipTopSpace - 12,
+              transform: "translate(-50%, -100%)",
+              background: "#ffffff",
+              border: "1px solid #d0d8e4",
+              borderRadius: 10,
+              padding: "10px 12px",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+              fontSize: "0.82rem",
+              color: "#0d1b2a",
+              pointerEvents: "none",
+              whiteSpace: "nowrap",
+              zIndex: 10
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>{hoveredPoint.time}</div>
+            <div>Energy: {hoveredPoint.energy.toFixed(2)} J</div>
+            <div>CO₂: {hoveredPoint.co2.toFixed(3)} g</div>
+          </div>
+        )}
+        </div>
       </div>
     </div>
   );
