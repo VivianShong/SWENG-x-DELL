@@ -1,6 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+// import { checkSessionCookies } from '../public/tracker.js';
+
+declare global {
+  interface Window {
+    checkSessionCookies: () => Promise<void>;
+  }
+}
 
 export default function CookieBanner() {
   const [showBanner, setShowBanner] = useState(false);
@@ -18,7 +25,7 @@ export default function CookieBanner() {
     localStorage.setItem('cookieConsent', 'accepted');
     setShowBanner(false);
     window.dispatchEvent(new Event('consentGranted'));
-    checkSessionCookies();
+    window.checkSessionCookies();
   };
 
   const handleDecline = () => {

@@ -263,8 +263,16 @@ async function checkSessionCookies() {
 
   if (data.status != "active") {
     await fetch('http://localhost:8010/new-session', { method: 'POST', credentials: 'include' });
+    
+    localStorage.setItem("user_id", userId);
+    localStorage.setItem("user_session", sessionId);
+
     console.log("New session cookies fetched.")
   } else {
     console.log("Already have active session cookies - skipping update.");
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.checkSessionCookies = checkSessionCookies;
 }
