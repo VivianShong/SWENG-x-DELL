@@ -42,6 +42,11 @@ console.log("[Tracker] Loaded");
       return toReturn;
     }
 
+    function getRecommendation() {
+      const recOn = localStorage.getItem('recommendation_on');
+      return recOn === 'false' ? 'off' : 'on';
+    }
+
     function emitProductViewEvent(product) {
       const event = {
         event_time: new Date().toISOString(),
@@ -55,6 +60,7 @@ console.log("[Tracker] Loaded");
           name: product.name,
           description: product.description
         },
+        recommendation: getRecommendation(),
         // user_id: parseInt(userId),
         // user_session: sessionId
       };
@@ -151,6 +157,7 @@ console.log("[Tracker] Loaded");
           product_category: productClicked["product_category"],
           brand: productClicked["brand"],
           price: productClicked["price"],
+          recommendation: getRecommendation(),
           // user_id: parseInt(userId),
           // user_session: sessionId,
           product_details: {
@@ -177,6 +184,7 @@ console.log("[Tracker] Loaded");
           product_category: productClicked["product_category"],
           brand: productClicked["brand"],
           price: productClicked["price"],
+          recommendation: getRecommendation(),
           // user_id: parseInt(userId),
           // user_session: sessionId,
           product_details: {
