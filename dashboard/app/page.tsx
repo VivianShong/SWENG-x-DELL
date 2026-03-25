@@ -304,8 +304,8 @@ export default function Dashboard() {
           border-radius: 8px;
           padding: 8px 14px;
           font-size: 0.9rem;
-          color: #0d1b2a;
-          background: #f8fafc;
+          color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"};
+          background: ${theme === "dark" ? "#0f172a" : "#f8fafc"};
           outline: none;
           cursor: pointer;
           min-width: 200px;
@@ -340,7 +340,7 @@ export default function Dashboard() {
           font-weight: 600;
           margin-bottom: 8px;
         }
-        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: #0d1b2a; }
+        .stat-card-value { font-size: 1.8rem; font-weight: 700; color: ${theme === "dark" ? "#f1f5f9" : "#0d1b2a"}; }
         .stat-card-sub { font-size: 0.82rem; color: #a0aab4; margin-top: 4px; }
 
         .section-card {
