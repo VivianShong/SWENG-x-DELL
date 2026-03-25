@@ -7,24 +7,8 @@ console.log("[Tracker] Loaded");
     return localStorage.getItem("cookieConsent") === "accepted";
   }
 
-  function init() {
-    // Create or reuse a session ID
-    // let sessionId = localStorage.getItem("user_session");
-    // if (!sessionId) {
-    //   sessionId = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-    //   localStorage.setItem("user_session", sessionId);
-    // }
-
-    // Create or reuse a user ID
-    // let userId = localStorage.getItem("user_id");
-    // if (!userId) {
-    //   userId = Math.floor(Math.random() * 1000000000);
-    //   localStorage.setItem("user_id", userId);
-    // }
-
-    // console.log("[Tracker] Consent granted, tracking started", { userId, sessionId });
-
-    checkSessionCookies()
+  async function init() {
+    await checkSessionCookies();
 
     function emitEvent(event) {
       console.log("[Tracker Event]", event);
@@ -233,7 +217,7 @@ console.log("[Tracker] Loaded");
 function sendEventToIngest(event) {
   console.log("sending kafka event"); 
 
-  fetch("http://localhost:8010/events", {
+  fetch("/api/events", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(event),
@@ -256,23 +240,48 @@ async function checkSessionCookies() {
 
   console.log("Checking session cookies...")
 
-  const res = await fetch('http://localhost:8010/check-session', {
-    credentials: 'include'
-  });
-  const data = await res.json();
+  try {
+    const res = await fetch('/api/check-session', {
+      credentials: 'include'
+    });
+    const data = await res.json();
 
-  if (data.status != "active") {
-    await fetch('http://localhost:8010/new-session', { method: 'POST', credentials: 'include' });
-    
-    localStorage.setItem("user_id", userId);
-    localStorage.setItem("user_session", sessionId);
+    const userIdCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
+    const needsNewSession = data.status != "active" || !userIdCookie;
 
-    console.log("New session cookies fetched.")
-  } else {
-    console.log("Already have active session cookies - skipping update.");
+    if (needsNewSession) {
+      const newSessionRes = await fetch('/api/new-session', { method: 'POST', credentials: 'include' });
+      const newSessionData = await newSessionRes.json();
+
+      if (newSessionData.session_id) {
+        localStorage.setItem("user_session", newSessionData.session_id);
+      }
+      const freshUserIdCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
+      if (freshUserIdCookie) {
+        localStorage.setItem("user_id", decodeURIComponent(freshUserIdCookie[1]));
+      }
+
+      console.log("New session cookies fetched.")
+    } else {
+      localStorage.setItem("user_id", decodeURIComponent(userIdCookie[1]));
+      console.log("Already have active session cookies - skipping update.");
+    }
+  } catch (err) {
+    console.error("[Tracker] Session check failed:", err);
   }
+}
+
+function sendEnergyEvent(eventType) {
+  if (localStorage.getItem("cookieConsent") !== "accepted") return;
+  const recOn = localStorage.getItem('recommendation_on');
+  sendEventToIngest({
+    event_type: eventType,
+    event_time: new Date().toISOString(),
+    recommendation: recOn === 'false' ? 'off' : 'on',
+  });
 }
 
 if (typeof window !== 'undefined') {
   window.checkSessionCookies = checkSessionCookies;
+  window.sendEnergyEvent = sendEnergyEvent;
 }

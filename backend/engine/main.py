@@ -412,12 +412,14 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             })
         stats["sustainability_history"] = history[-40:]
 
-        redis_client.hset(redis_key, mapping={
+        mapping = {
             "personas": json.dumps(list(personas)),
             "stats": json.dumps(stats),
-            "user_id": str(event.get("user_id")),
             "last_updated": time.time(),
-        })
+        }
+        if event.get("user_id") is not None:
+            mapping["user_id"] = str(event.get("user_id"))
+        redis_client.hset(redis_key, mapping=mapping)
 
         logger.info(
             "Updated Redis for session %s: %d events, personas: %s",

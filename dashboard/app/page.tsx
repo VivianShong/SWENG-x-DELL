@@ -161,7 +161,11 @@ export default function Dashboard() {
         const res = await fetch("http://localhost:8010/sessions");
         const data = await res.json();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const sorted = [...(data["users"] ?? [])].sort((a: any, b: any) => Number(a["user_id"]) - Number(b["user_id"]));
+        const sorted = [...(data["users"] ?? [])].sort((a: any, b: any) => {
+          if (a["user_id"] == null) return 1;
+          if (b["user_id"] == null) return -1;
+          return String(a["user_id"]).localeCompare(String(b["user_id"]));
+        });
         setUsers(sorted);
         setTotalUsers(data["total_users"]);
       } catch (e) {

@@ -446,7 +446,7 @@ def get_sessions():
 
             sessions.append({
                 "user_session": user_session,
-                "user_id": int(user_id) if user_id else None,
+                "user_id": int(user_id) if user_id and user_id != "None" else None,
                 "cluster_id": cluster_id,
                 "personas": personas,
                 "total_personas": len(personas),
@@ -467,6 +467,9 @@ def get_sessions():
                 },
                 "last_updated": last_updated
             })
+
+        # Filter out sessions with null user_id
+        sessions = [s for s in sessions if s["user_id"] is not None]
 
         # Group sessions by user_id
         grouped: Dict[str, Any] = {}
@@ -769,23 +772,21 @@ def new_session(response: Response):
     session_id = str(uuid.uuid4())
     user_id = secrets.randbits(63)
     
-    TTL = 3600 * 24 * 7
     response.set_cookie(
         key="session_id",
         value=session_id,
-        max_age=TTL,  # Expires in 7 days (in seconds)
-        # httponly=True,          # Temporary disabled to avoid CORS issues
-        # samesite="lax",         # add proxying later
-        # secure=False            # 
+        # No max_age — session cookie persists until browser is closed or user clears cookies
+        # httponly=True,   # Temporary disabled to avoid CORS issues
+        # samesite="lax",  # add proxying later
+        # secure=False
     )
 
     response.set_cookie(
         key="user_id",
         value=user_id,
-        max_age=TTL,
-        httponly=False,   # Keep False so your frontend JavaScript CAN read it via document.cookie
+        httponly=False,   # Keep False so frontend JavaScript CAN read it via document.cookie
         # samesite="lax",
-        # secure=False    
+        # secure=False
     )
 
     if redis_client:
@@ -810,7 +811,7 @@ def new_session(response: Response):
                 # until your clustering logic assigns one.
             })
             
-            redis_client.expire(redis_key, TTL)
+            redis_client.persist(redis_key)  # No expiry — session lives indefinitely
             logger.info(f"Initialized new session in Redis: {session_id} with default fields")
         except Exception as e:
             logger.error(f"Error initializing session in Redis: {e}")

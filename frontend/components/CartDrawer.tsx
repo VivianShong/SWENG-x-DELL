@@ -99,10 +99,11 @@ export default function CartDrawer({ open, onClose, isDark = false }: Props) {
         product_details: { name: item.name, description: item.description }
       }
       try {
-        await fetch('http://localhost:8010/events', {
+        await fetch('/api/events', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(event)
+          body: JSON.stringify(event),
+          credentials: 'include',
         })
       } catch {}
     }

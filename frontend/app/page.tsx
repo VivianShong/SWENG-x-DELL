@@ -1,5 +1,11 @@
 'use client'
 
+declare global {
+  interface Window {
+    sendEnergyEvent?: (eventType: string) => void;
+  }
+}
+
 import Image from "next/image";
 import Icon from "@/components/Icon";
 import Header from "@/components/Header";
@@ -94,30 +100,12 @@ export default function Home() {
       setCurrentPage(1);
     }, [viewCategory, viewCategoryCode, viewBrand]);
 
-    const sendEnergyEvent = (eventType: string) => {
-      // const userId = localStorage.getItem('user_id');
-      // const userSession = localStorage.getItem('user_session');
-      // if (!userId || !userSession) return;
-      const recOn = localStorage.getItem('recommendation_on');
-      fetch('http://localhost:8010/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event_type: eventType,
-          // user_id: parseInt(userId),
-          // user_session: userSession,
-          event_time: new Date().toISOString(),
-          recommendation: recOn === 'false' ? 'off' : 'on',
-        }),
-      }).catch(() => {});
-    };
-
-      useEffect(() => {
+  useEffect(() => {
         const stored = localStorage.getItem('recommendation_on');
         // eslint-disable-next-line react-hooks/set-state-in-effect
         if (stored !== null) setRecommendationOn(stored === 'true');
 
-        sendEnergyEvent('page_load');
+        window.sendEnergyEvent?.('page_load');
 
         (async function () {
           const res = await fetch("/data/items.json");
@@ -133,7 +121,7 @@ export default function Home() {
 
         (async function () {
           try {
-            const res = await fetch("http://localhost:8010/product-stats");
+            const res = await fetch("/api/product-stats");
             if (!res.ok) return;
             const { stats } = await res.json();
             const map: Record<number, number> = {};
@@ -148,7 +136,7 @@ export default function Home() {
           try {
             const userSession = localStorage.getItem("user_session");
             if (!userSession) return;
-            const res = await fetch(`http://localhost:8010/preferences/${userSession}`);
+            const res = await fetch(`/api/preferences/${userSession}`);
             if (!res.ok) return;
             const { filters } = await res.json();
             if (!filters) return;
@@ -167,7 +155,7 @@ export default function Home() {
           try {
             const userId = localStorage.getItem("user_id");
             if (!userId) return;
-            const res = await fetch(`http://localhost:8010/recommendations/${userId}`);
+            const res = await fetch(`/api/recommendations/${userId}`);
             if (!res.ok) return;
             const { recommendations } = await res.json();
             if (!recommendations?.length) return;
@@ -363,7 +351,7 @@ export default function Home() {
                 return (
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.4rem', padding: '2rem 0 1rem' }}>
                     <button
-                      onClick={() => { setCurrentPage(p => Math.max(1, p - 1)); sendEnergyEvent('pagination'); }}
+                      onClick={() => { setCurrentPage(p => Math.max(1, p - 1)); window.sendEnergyEvent?.('pagination'); }}
                       disabled={currentPage === 1}
                       style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === 1 ? 'var(--cultured)' : 'var(--white)', color: currentPage === 1 ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === 1 ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
                     >
@@ -373,7 +361,7 @@ export default function Home() {
                     {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                       <button
                         key={page}
-                        onClick={() => { setCurrentPage(page); sendEnergyEvent('pagination'); }}
+                        onClick={() => { setCurrentPage(page); window.sendEnergyEvent?.('pagination'); }}
                         style={{ padding: '6px 12px', borderRadius: 'var(--border-radius-sm)', border: '1px solid', borderColor: page === currentPage ? '#0076CE' : 'var(--cultured)', background: page === currentPage ? '#0076CE' : 'var(--white)', color: page === currentPage ? '#fff' : 'var(--eerie-black)', cursor: 'pointer', fontWeight: page === currentPage ? 'var(--weight-600)' : 'var(--weight-400)', fontSize: 'var(--fs-8)', minWidth: 36 }}
                       >
                         {page}
@@ -381,7 +369,7 @@ export default function Home() {
                     ))}
 
                     <button
-                      onClick={() => { setCurrentPage(p => Math.min(totalPages, p + 1)); sendEnergyEvent('pagination'); }}
+                      onClick={() => { setCurrentPage(p => Math.min(totalPages, p + 1)); window.sendEnergyEvent?.('pagination'); }}
                       disabled={currentPage === totalPages}
                       style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--cultured)', background: currentPage === totalPages ? 'var(--cultured)' : 'var(--white)', color: currentPage === totalPages ? 'var(--spanish-gray)' : 'var(--eerie-black)', cursor: currentPage === totalPages ? 'default' : 'pointer', fontWeight: 'var(--weight-500)', fontSize: 'var(--fs-8)' }}
                     >

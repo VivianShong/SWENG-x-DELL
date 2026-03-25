@@ -25,7 +25,6 @@ export default function CookieBanner() {
     localStorage.setItem('cookieConsent', 'accepted');
     setShowBanner(false);
     window.dispatchEvent(new Event('consentGranted'));
-    window.checkSessionCookies();
   };
 
   const handleDecline = () => {
