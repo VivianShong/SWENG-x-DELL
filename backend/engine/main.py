@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 50
 BATCH_TIMEOUT_SECS = 5
+INACTIVITY_FLUSH_SECS = 2  # flush if no new events received for this long
 
 # ---------------------------------------------------------------------------
 # Connections
@@ -589,18 +590,20 @@ def flush_batch(batch: list) -> None:
 
 def main():
     """Main consumer loop with timeout-based batching."""
-    logger.info("Rules engine started — listening for events (batch=%d, timeout=%ds)...",
-                BATCH_SIZE, BATCH_TIMEOUT_SECS)
+    logger.info("Rules engine started — listening for events (batch=%d, timeout=%ds, inactivity=%ds)...",
+                BATCH_SIZE, BATCH_TIMEOUT_SECS, INACTIVITY_FLUSH_SECS)
 
     batch: list = []
     last_flush = time.time()
+    last_event_time = time.time()
     total_processed = 0
 
     try:
         while True:
-            # poll() blocks for up to BATCH_TIMEOUT_SECS * 1000 ms
-            records = consumer.poll(timeout_ms=BATCH_TIMEOUT_SECS * 1000, max_records=BATCH_SIZE)
+            # Poll with a short timeout so we can detect inactivity promptly
+            records = consumer.poll(timeout_ms=500, max_records=BATCH_SIZE)
 
+            got_events = False
             for messages in records.values():
                 for message in messages:
                     event = message.value
@@ -609,12 +612,17 @@ def main():
                         logger.info("Skipping duplicate event %s", fingerprint)
                         continue
                     batch.append(event)
+                    got_events = True
+
+            if got_events:
+                last_event_time = time.time()
 
             now = time.time()
             batch_ready = len(batch) >= BATCH_SIZE
             timeout_reached = (now - last_flush) >= BATCH_TIMEOUT_SECS and len(batch) > 0
+            inactivity_flush = (now - last_event_time) >= INACTIVITY_FLUSH_SECS and len(batch) > 0
 
-            if batch_ready or timeout_reached:
+            if batch_ready or timeout_reached or inactivity_flush:
                 flush_batch(batch)
                 total_processed += len(batch)
                 batch = []
