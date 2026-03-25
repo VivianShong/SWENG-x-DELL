@@ -4,11 +4,13 @@ from fastapi.middleware.cors import CORSMiddleware
 import json
 import os
 from pydantic import BaseModel
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 import logging
 import redis
 import psycopg2
 import dotenv
+
+from recommender import ItemItemRecommender
 
 # Show logs in the Docker console so we can see events coming through
 logging.basicConfig(level=logging.INFO)
@@ -34,6 +36,38 @@ class Event(BaseModel):
 
 
 app = FastAPI()
+
+# Module-level recommender instance — trained lazily from the DB on first use
+_recommender = ItemItemRecommender()
+
+
+def _train_recommender() -> None:
+    """Fetch buy events with k-means cluster assignments and (re-)train the recommender."""
+    conn = _get_pg()
+    if not conn:
+        logger.warning("Cannot train recommender: PostgreSQL not available")
+        return
+    try:
+        with conn.cursor() as cur:
+            # LEFT JOIN so buy events without a cluster assignment are still included
+            cur.execute("""
+                SELECT re.user_id, re.product_id, uc.cluster_id
+                FROM raw_events re
+                LEFT JOIN user_clusters uc ON uc.user_session = re.user_session
+                WHERE re.event_type = 'buy'
+                  AND re.user_id IS NOT NULL
+                  AND re.product_id IS NOT NULL
+            """)
+            rows = cur.fetchall()
+
+        buy_events = [(int(r[0]), int(r[1])) for r in rows]
+        cluster_events = [
+            (int(r[0]), int(r[1]), int(r[2])) for r in rows if r[2] is not None
+        ]
+        _recommender.train(buy_events, cluster_events=cluster_events or None)
+    except Exception as exc:
+        logger.error("Failed to train recommender: %s", exc)
+
 
 # Allow frontend (different port) to call this backend
 app.add_middleware(
@@ -663,86 +697,6 @@ def health_check():
         "kafka": "connected"
     }
 
-# Manual product mapping dictionary
-RECOMMENDATIONS = {
-    # --- Original products ---
-    1:  [7, 8, 52],   # Inspiron 15 -> KB+Mouse, Docking, USB-C adapter
-    2:  [8, 5, 46],   # XPS 13 Plus -> Docking, Monitor, TB Dock
-    3:  [9, 32, 51],  # Alienware Aurora R16 -> AW 34 Monitor, AW 27 Monitor, AW KB
-    4:  [7, 8, 45],   # Latitude 7440 -> KB+Mouse, Docking, Webcam
-    5:  [2, 6, 46],   # UltraSharp 27 -> XPS 13, Precision 5860, TB Dock
-    6:  [5, 7, 36],   # Precision 5860 -> Monitor, KB+Mouse, UltraSharp 49
-    7:  [8, 5, 44],   # KB+Mouse -> Docking, Monitor, Premier Mouse
-    8:  [5, 7, 46],   # Docking Station -> Monitor, KB+Mouse, TB Dock
-    9:  [3, 28, 48],  # AW 34 Monitor -> Aurora R16, Aurora R15, AW Mouse
-    10: [6, 8, 57],   # PowerEdge T350 -> Precision 5860, Docking, Storage Array
-    # --- Consumer laptops ---
-    11: [54, 7, 52],  # Inspiron 14 2-in-1 -> Stylus, KB+Mouse, USB-C adapter
-    12: [8, 30, 46],  # Inspiron 16 Plus -> Docking, 32" Monitor, TB Dock
-    13: [52, 59, 53], # Inspiron 13 -> USB-C adapter, Backpack, Power Bank
-    14: [8, 30, 46],  # XPS 15 -> Docking, 32" Monitor, TB Dock
-    15: [36, 46, 30], # XPS 17 -> UltraSharp 49, TB Dock, 32" Monitor
-    16: [8, 47, 54],  # XPS 14 -> Docking, Webcam, Stylus
-    # --- Gaming laptops ---
-    17: [9, 48, 51],  # Alienware m16 R2 -> AW 34 Monitor, AW Mouse, AW KB
-    18: [32, 48, 49], # Alienware m18 R2 -> AW 27 Monitor, AW Mouse, AW Headset
-    19: [35, 48, 61], # Alienware x14 R2 -> AW 25 Monitor, AW Mouse, AW Backpack
-    20: [9, 48, 49],  # Alienware x16 R2 -> AW 34 Monitor, AW Mouse, AW Headset
-    # --- Business laptops ---
-    21: [7, 33, 45],  # Latitude 5540 -> KB+Mouse, P2422H Monitor, Webcam
-    22: [34, 46, 54], # Latitude 9440 -> S2722DC, TB Dock, Stylus
-    23: [52, 59, 7],  # Vostro 15 -> USB-C adapter, Backpack, KB+Mouse
-    24: [7, 8, 60],   # Vostro 14 -> KB+Mouse, Docking, Briefcase
-    # --- Desktops ---
-    25: [31, 7, 44],  # Inspiron Desktop -> 24" Monitor, KB+Mouse, Premier Mouse
-    26: [30, 46, 50], # XPS Desktop -> 32" Monitor, TB Dock, Premier KB
-    27: [33, 7, 45],  # OptiPlex 7010 -> P2422H, KB+Mouse, Webcam
-    28: [32, 48, 51], # Alienware Aurora R15 -> AW 27 Monitor, AW Mouse, AW KB
-    29: [36, 7, 46],  # Precision 3660 Tower -> UltraSharp 49, KB+Mouse, TB Dock
-    # --- Monitors ---
-    30: [14, 46, 50], # UltraSharp 32 -> XPS 15, TB Dock, Premier KB
-    31: [1, 4, 7],    # UltraSharp 24 -> Inspiron 15, Latitude 7440, KB+Mouse
-    32: [3, 28, 51],  # AW 27 360Hz -> Aurora R16, Aurora R15, AW KB
-    33: [21, 27, 7],  # P2422H -> Latitude 5540, OptiPlex, KB+Mouse
-    34: [22, 2, 46],  # S2722DC -> Latitude 9440, XPS 13, TB Dock
-    35: [19, 20, 48], # AW 25 -> AW x14, AW x16, AW Mouse
-    36: [6, 29, 40],  # UltraSharp 49 -> Precision 5860, Precision 3660, Precision 7865
-    # --- Mobile workstations ---
-    37: [5, 7, 46],   # Precision 3580 -> Monitor, KB+Mouse, TB Dock
-    38: [36, 7, 46],  # Precision 7680 -> UltraSharp 49, KB+Mouse, TB Dock
-    39: [30, 7, 46],  # Precision 5680 -> 32" Monitor, KB+Mouse, TB Dock
-    40: [36, 7, 46],  # Precision 7865 Tower -> UltraSharp 49, KB+Mouse, TB Dock
-    # --- Servers ---
-    41: [57, 56, 8],  # PowerEdge R350 -> Storage Array, Switch, Docking
-    42: [57, 56, 6],  # PowerEdge T550 -> Storage Array, Switch, Precision 5860
-    43: [57, 58, 56], # PowerEdge R650xs -> Storage Array, PowerStore, Switch
-    # --- Accessories ---
-    44: [50, 8, 34],  # Premier Mouse -> Premier KB, Docking, S2722DC
-    45: [46, 34, 8],  # 4K Webcam -> TB Dock, S2722DC, Docking
-    46: [30, 45, 50], # TB Dock -> 32" Monitor, Webcam, Premier KB
-    47: [34, 46, 50], # UltraSharp Webcam -> S2722DC, TB Dock, Premier KB
-    48: [51, 49, 35], # AW Mouse -> AW KB, AW Headset, AW 25 Monitor
-    49: [48, 51, 17], # AW Headset -> AW Mouse, AW KB, AW m16
-    50: [44, 46, 34], # Premier KB -> Premier Mouse, TB Dock, S2722DC
-    51: [48, 49, 3],  # AW KB -> AW Mouse, AW Headset, Aurora R16
-    52: [31, 13, 23], # USB-C adapter -> 24" Monitor, Inspiron 13, Vostro 15
-    53: [13, 23, 59], # Power Bank -> Inspiron 13, Vostro 15, Backpack
-    54: [11, 22, 16], # Stylus -> Inspiron 14 2-in-1, Latitude 9440, XPS 14
-    55: [45, 46, 50], # Pro Headset -> Webcam, TB Dock, Premier KB
-    # --- Enterprise networking/storage ---
-    56: [41, 42, 10], # Switch -> R350, T550, T350
-    57: [41, 43, 58], # Storage Array -> R350, R650xs, PowerStore
-    58: [41, 42, 56], # PowerStore -> R350, T550, Switch
-    # --- Bags ---
-    59: [1, 13, 53],  # Pro Backpack -> Inspiron 15, Inspiron 13, Power Bank
-    60: [4, 22, 37],  # Premier Briefcase -> Latitude 7440, Latitude 9440, Precision 3580
-    61: [17, 18, 19], # AW Backpack -> AW m16, AW m18, AW x14
-    # --- More monitors ---
-    62: [22, 37, 50], # 32 4K Hub Monitor -> Latitude 9440, Precision 3580, Premier KB
-    63: [6, 29, 40],  # 40 Curved Conference -> Precision 5860, Precision 3660, Precision 7865
-    64: [21, 4, 7],   # 24 USB-C Hub -> Latitude 5540, Latitude 7440, KB+Mouse
-}
-
 # GET endpoint to receive recommended products for user
 @app.get("/recommendations/{user_id}")
 def get_recommendations(user_id: str):
@@ -750,37 +704,47 @@ def get_recommendations(user_id: str):
     if not conn:
         raise HTTPException(status_code=503, detail="PostgreSQL connection not available")
     try:
+        # Retrain if never trained or stale (default 24 h, set via RECOMMENDER_RETRAIN_HOURS)
+        if _recommender.is_stale():
+            _train_recommender()
+
         with conn.cursor() as cur:
+            # Products this user has already bought
+            cur.execute(
+                "SELECT DISTINCT product_id FROM raw_events "
+                "WHERE event_type = 'buy' AND user_id = %s AND product_id IS NOT NULL",
+                (int(user_id),),
+            )
+            bought = [row[0] for row in cur.fetchall()]
+
+            # Most recent k-means cluster for this user (via their latest session)
             cur.execute("""
-                SELECT product_id
-                FROM raw_events
-                WHERE event_type = 'buy' AND user_id = %s
-                ORDER BY event_time desc
-                LIMIT 10;
+                SELECT uc.cluster_id
+                FROM user_clusters uc
+                JOIN raw_events re ON re.user_session = uc.user_session
+                WHERE re.user_id = %s
+                ORDER BY re.event_time DESC
+                LIMIT 1
             """, (int(user_id),))
-            # Returns iterator with tuple for each column
-            rows = cur.fetchall()
+            row = cur.fetchone()
+            cluster_id = int(row[0]) if row else None
 
-            # Calculates recommended product based on last 10 events
-            user_recs = {}
-            for row in rows:
-                if row[0] in RECOMMENDATIONS:
-                    for rec in RECOMMENDATIONS[row[0]]:
-                        if rec not in user_recs:
-                            user_recs[rec] = 1
-                        else:
-                            user_recs[rec] += 1
-            
-            # Check if nothing recommended
-            if not user_recs:
-                return {"recommendations": []}
+        recommendations = _recommender.recommend(bought, cluster_id=cluster_id, n=3)
+        return {"recommendations": recommendations}
 
-            # Return top three recommended products
-            top_recs = sorted(user_recs, key=user_recs.get, reverse=True)[:3]
-            return {"recommendations": top_recs}
-        
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Error fetching recommendations: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# POST endpoint to retrain the recommender model from the latest buy events
+@app.post("/recommendations/retrain")
+def retrain_recommender():
+    try:
+        _train_recommender()
+        return {"status": "ok", "trained": _recommender.is_trained}
+    except Exception as e:
+        logger.error("Error retraining recommender: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
