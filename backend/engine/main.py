@@ -19,6 +19,11 @@ from rules_engine import RulesEngine
 
 DEDUP_TTL_SECONDS = 86400  # 24 hours
 
+# Minimum number of events a session must have before it is eligible for
+# cluster assignment. Below this threshold the feature vector is too sparse
+# and cold-start sessions all collapse into the same cluster.
+MIN_EVENTS_FOR_CLUSTERING = 10
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -511,11 +516,14 @@ def _assign_predicted_clusters(sessions: list) -> None:
                 if not new_sessions:
                     return
 
-                # * Load their features from PostgreSQL
+                # * Load features only for sessions that have crossed the event threshold.
+                # * Below MIN_EVENTS_FOR_CLUSTERING the feature vector is too sparse and
+                # * cold-start users all collapse into the same cluster.
                 cols_sql = ", ".join(["user_session"] + clustering.CLUSTER_FEATURES)
                 cur.execute(
-                    f"SELECT {cols_sql} FROM user_features WHERE user_session = ANY(%s)",
-                    (new_sessions,),
+                    f"SELECT {cols_sql} FROM user_features "
+                    f"WHERE user_session = ANY(%s) AND total_events >= %s",
+                    (new_sessions, MIN_EVENTS_FOR_CLUSTERING),
                 )
                 rows = cur.fetchall()
 

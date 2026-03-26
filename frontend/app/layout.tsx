@@ -38,6 +38,8 @@ export default function RootLayout({
       <body
         className={`${inter.variable} antialiased`}
       >
+        {/* Session manager must load before tracker so SessionManager is available */}
+        <Script src="/sessionManager.js" strategy="afterInteractive" />
         {/* Frontend event tracker */}
         <Script
           src="/tracker.js"
