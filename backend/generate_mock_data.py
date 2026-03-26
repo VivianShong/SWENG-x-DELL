@@ -206,8 +206,7 @@ def build_event(user_id: int, session_id: str, archetype: str) -> dict:
 def send_event(event: dict, url: str) -> bool:
     try:
         cookies = {
-            "session_id": event.get("user_session", ""),
-            "user_id": str(event.get("user_id", "")),
+            "user_session": f"{event.get('user_id', '')}:{event.get('user_session', '')}",
         }
         response = requests.post(url, json=event, cookies=cookies, timeout=5)
         return response.status_code == 200

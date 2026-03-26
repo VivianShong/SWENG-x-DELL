@@ -277,23 +277,37 @@ def _get_pg():
     return pg_client
 
 # Receives events from the frontend and forwards them to Kafka
+def _parse_user_session_cookie(value: str | None) -> tuple[str | None, int | None]:
+    """Parse the combined 'user_session' cookie value '{user_id}:{session_id}'.
+
+    Returns (session_id, user_id) or (None, None) if the value is missing/malformed.
+    """
+    if not value:
+        return None, None
+    try:
+        user_id_str, session_id = value.split(":", 1)
+        return session_id, int(user_id_str)
+    except ValueError:
+        return None, None
+
+
 @app.post("/events")
 def ingest(
-    event: Event, 
-    session_id: str | None = Cookie(default=None),
-    user_id: str | None = Cookie(default=None)
+    event: Event,
+    user_session: str | None = Cookie(default=None),
 ):
-    
+    session_id, user_id = _parse_user_session_cookie(user_session)
+
     if session_id is None or user_id is None:
-        raise HTTPException(status_code=401, detail="Missing session_id or user_id cookie")
-    
+        raise HTTPException(status_code=401, detail="Missing or invalid user_session cookie")
+
     ingest_start = time.time()
 
     try:
         # Convert validated Event model into a plain dictionary
         event_dict = event.dict()
-        event_dict["user_session"] = session_id     #inject
-        event_dict["user_id"] = int(user_id)
+        event_dict["user_session"] = session_id
+        event_dict["user_id"] = user_id
 
         logger.info(f"Forwarding event to Kafka: {event_dict}")
 
@@ -765,26 +779,35 @@ def retrain_recommender():
         logger.error("Error retraining recommender: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
+class NewSessionRequest(BaseModel):
+    user_id: Optional[int] = None
+
+
 @app.post("/new-session")
-def new_session(response: Response):
-    """Generate a new session ID, set it as a cookie, and initialize in Redis."""
-    
+def new_session(response: Response, body: NewSessionRequest = None, user_session: str | None = Cookie(default=None)):
+    """Return the existing session if valid, otherwise create a new one.
+
+    Cookie format: '{user_id}:{session_id}'.
+    If the caller supplies an existing user_id in the body it is reused so
+    the user's history is preserved across session resets.
+    """
+    existing_session_id, existing_user_id = _parse_user_session_cookie(user_session)
+
+    # Reuse the existing session if it is still alive in Redis
+    if existing_session_id and redis_client:
+        try:
+            if redis_client.exists(f"user:{existing_session_id}"):
+                return {"status": "success", "message": "Session already active", "session_id": existing_session_id}
+        except Exception as e:
+            logger.warning("Redis check failed in new-session, will create fresh session: %s", e)
+
     session_id = str(uuid.uuid4())
-    user_id = secrets.randbits(63)
-    
-    response.set_cookie(
-        key="session_id",
-        value=session_id,
-        # No max_age — session cookie persists until browser is closed or user clears cookies
-        # httponly=True,   # Temporary disabled to avoid CORS issues
-        # samesite="lax",  # add proxying later
-        # secure=False
-    )
+    user_id = (body.user_id if body and body.user_id else None) or existing_user_id or secrets.randbits(63)
 
     response.set_cookie(
-        key="user_id",
-        value=user_id,
-        httponly=False,   # Keep False so frontend JavaScript CAN read it via document.cookie
+        key="user_session",
+        value=f"{user_id}:{session_id}",
+        httponly=False,  # Must be readable by JavaScript for tracker.js
         # samesite="lax",
         # secure=False
     )
@@ -792,7 +815,7 @@ def new_session(response: Response):
     if redis_client:
         try:
             redis_key = f"user:{session_id}"
-            
+
             default_stats = {
                 "total_events": 0,
                 "brand_distribution": {},
@@ -801,38 +824,36 @@ def new_session(response: Response):
                 "high_value_products_viewed": 0,
                 "average_product_price": 0
             }
-            
+
             redis_client.hset(redis_key, mapping={
                 "user_id": user_id,
                 "personas": json.dumps([]),
                 "stats": json.dumps(default_stats),
                 "last_updated": time.time()
-                # Note: cluster_id is intentionally omitted here so it remains None 
-                # until your clustering logic assigns one.
             })
-            
+
             redis_client.persist(redis_key)  # No expiry — session lives indefinitely
-            logger.info(f"Initialized new session in Redis: {session_id} with default fields")
+            logger.info(f"Initialized new session in Redis: {session_id} (user_id={user_id})")
         except Exception as e:
             logger.error(f"Error initializing session in Redis: {e}")
             raise HTTPException(status_code=500, detail="Failed to initialize session in Redis")
     else:
-        raise HTTPException(status_code=503, detail="Redis connection not available to initialize session")    
-    
+        raise HTTPException(status_code=503, detail="Redis connection not available to initialize session")
+
     return {"status": "success", "message": "Session created", "session_id": session_id}
 
 
 @app.get("/check-session")
-def check_session(session_id: str | None = Cookie(default=None)):
+def check_session(user_session: str | None = Cookie(default=None)):
     """Check if the user has an active session cookie and validate it against Redis."""
-    
+    session_id, user_id = _parse_user_session_cookie(user_session)
+
     if not session_id:
         raise HTTPException(status_code=401, detail="No active session cookie found")
-        
+
     if redis_client:
         try:
-            redis_key = f"user:{session_id}"
-            if not redis_client.exists(redis_key):
+            if not redis_client.exists(f"user:{session_id}"):
                 raise HTTPException(status_code=401, detail="Session expired or invalid in backend")
         except HTTPException:
             raise
@@ -840,7 +861,4 @@ def check_session(session_id: str | None = Cookie(default=None)):
             logger.error(f"Redis error during session check: {e}")
             raise HTTPException(status_code=500, detail="Internal server error verifying session")
 
-    return {
-        "status": "active",
-        "session_id": session_id
-    }
+    return {"status": "active", "session_id": session_id}
