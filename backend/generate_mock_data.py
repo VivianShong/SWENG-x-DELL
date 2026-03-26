@@ -115,12 +115,17 @@ PRODUCTS = [
     {"id": 64, "name": "Dell 24 USB-C Hub Monitor",              "description": "24-inch QHD monitor with USB-C hub, 65W charging, and height-adjustable stand for an organised, cable-free workspace.",                                  "price": 349.99,   "category_code": "electronics.monitor",      "brand": "dell",       "product_category": "business"},
 ]
 
-# Persona archetypes bias both category_code and product_category to produce distinct clusters
+# Persona archetypes bias both category_code and product_category to produce distinct clusters.
+# Each archetype is kept intentionally distinct to avoid collapsing into the same cluster:
+#   - gamer:      Alienware brand, gaming products, high-end monitors
+#   - business:   Dell brand, monitors + accessories + docking stations (office peripherals)
+#   - enterprise: Dell brand, servers + workstations + networking + storage (IT buyers)
+#   - consumer:   Dell brand, cheap laptops + desktops only (no monitors, no accessories)
 ARCHETYPES = {
     "gamer":      {"brands": ["alienware"], "categories": ["electronics.desktop", "electronics.monitor", "electronics.laptop", "electronics.accessories"], "product_categories": ["gaming"],      "weight": 0.25},
-    "business":   {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.accessories", "electronics.monitor"], "product_categories": ["business"],    "weight": 0.30},
-    "enterprise": {"brands": ["dell"],      "categories": ["electronics.workstation", "electronics.server", "electronics.networking", "electronics.storage"], "product_categories": ["enterprise"],  "weight": 0.20},
-    "consumer":   {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.desktop", "electronics.accessories"],  "product_categories": ["consumer"],   "weight": 0.25},
+    "business":   {"brands": ["dell"],      "categories": ["electronics.monitor", "electronics.accessories"],                                               "product_categories": ["business"],    "weight": 0.25},
+    "enterprise": {"brands": ["dell"],      "categories": ["electronics.workstation", "electronics.server", "electronics.networking", "electronics.storage"], "product_categories": ["enterprise"], "weight": 0.25},
+    "consumer":   {"brands": ["dell"],      "categories": ["electronics.laptop", "electronics.desktop"],                                                    "product_categories": ["consumer"],    "weight": 0.25},
 }
 
 # Event type probabilities — view is most common
@@ -153,7 +158,7 @@ def pick_product(archetype: str) -> dict:
     25% of the time: pick randomly (simulates noise / cross-browsing).
     """
     spec = ARCHETYPES[archetype]
-    if random.random() < 0.75:
+    if random.random() < 0.85:
         candidates = [
             p for p in PRODUCTS
             if (not spec["categories"] or p["category_code"] in spec["categories"])

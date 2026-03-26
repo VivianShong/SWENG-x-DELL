@@ -260,6 +260,9 @@ function sendEventToIngest(event) {
       console.error("[Ingest] Server rejected event:", event.event_type, "- HTTP", res.status);
     } else {
       console.log("[Ingest] Event accepted:", event.event_type, "- HTTP", res.status);
+      if (window.SessionManager) {
+        window.SessionManager.increment();
+      }
     }
   }).catch(err => {
     console.error("[Ingest] Network error:", err);
