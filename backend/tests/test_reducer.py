@@ -30,7 +30,8 @@ class TestReducer:
         # Fetch Redis details
         host = os.getenv("REDIS_HOST", "localhost")
         password = os.getenv("REDIS_PASSWORD")
-        REDIS_SERVER = redis.Redis(host=host, password=password, port="6379", decode_responses=True)
+        port = int(os.getenv("REDIS_PORT_HOST", os.getenv("REDIS_PORT", "6379")))
+        REDIS_SERVER = redis.Redis(host=host, password=password, port=port, decode_responses=True)
 
         # Test connection
         successful_connection = False

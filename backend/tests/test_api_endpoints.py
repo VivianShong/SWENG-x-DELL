@@ -23,6 +23,13 @@ import pytest
 # How long to wait for the engine batch to flush (batch timeout = 5s + poll window)
 _ENGINE_WAIT_SECS = 12
 
+BASE_URL = "http://localhost:8010"
+
+
+def _cookies_for(user_id, session_id):
+    """Return a cookie dict with session_id and user_id for authenticated requests."""
+    return {"session_id": session_id, "user_id": str(user_id)}
+
 
 def check_service_availability():
     """Check if the ingestion service is available."""
@@ -85,9 +92,11 @@ def test_post_events_endpoint():
         }
     }
 
+    cookies = _cookies_for(test_event["user_id"], test_event["user_session"])
     response = requests.post(
-        "http://localhost:8010/events",
+        f"{BASE_URL}/events",
         json=test_event,
+        cookies=cookies,
         timeout=5
     )
 
@@ -99,7 +108,6 @@ def test_post_events_endpoint():
     assert data["status"] == "ok"
 
     print("✓ POST /events endpoint working correctly\n")
-    return True
 
 
 @pytest.mark.integration
@@ -131,7 +139,8 @@ def test_get_personas_endpoint():
         }
         events.append(event)
 
-        response = requests.post("http://localhost:8010/events", json=event, timeout=5)
+        cookies = _cookies_for(event["user_id"], test_session)
+        response = requests.post(f"{BASE_URL}/events", json=event, cookies=cookies, timeout=5)
         assert response.status_code == 200
         print(f"  Sent event {i}/5")
         time.sleep(0.5)
@@ -142,7 +151,7 @@ def test_get_personas_endpoint():
 
     # Test GET /personas endpoint
     print(f"\nQuerying personas for session: {test_session}")
-    response = requests.get(f"http://localhost:8010/personas/{test_session}")
+    response = requests.get(f"{BASE_URL}/personas/{test_session}")
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}"
 
@@ -214,7 +223,8 @@ def test_get_summary_endpoint():
             }
         }
 
-        response = requests.post("http://localhost:8010/events", json=event, timeout=5)
+        cookies = _cookies_for(event["user_id"], test_session)
+        response = requests.post(f"{BASE_URL}/events", json=event, cookies=cookies, timeout=5)
         assert response.status_code == 200
         print(f"  Sent event {i}/5")
         time.sleep(0.5)
@@ -225,7 +235,7 @@ def test_get_summary_endpoint():
 
     # Test GET /summary endpoint
     print(f"\nQuerying summary for session: {test_session}")
-    response = requests.get(f"http://localhost:8010/summary/{test_session}")
+    response = requests.get(f"{BASE_URL}/summary/{test_session}")
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}"
 
@@ -294,7 +304,8 @@ def test_get_sessions_endpoint():
                 "description": f"High-performance gaming desktop {i}"
             }
         }
-        response = requests.post("http://localhost:8010/events", json=event, timeout=5)
+        cookies = _cookies_for(event["user_id"], test_session)
+        response = requests.post(f"{BASE_URL}/events", json=event, cookies=cookies, timeout=5)
         assert response.status_code == 200
         print(f"  Sent event {i}/5")
         time.sleep(0.5)
@@ -302,7 +313,7 @@ def test_get_sessions_endpoint():
     print(f"\nWaiting {_ENGINE_WAIT_SECS}s for engine batch to flush...")
     time.sleep(_ENGINE_WAIT_SECS)
 
-    response = requests.get("http://localhost:8010/sessions", timeout=5)
+    response = requests.get(f"{BASE_URL}/sessions", timeout=5)
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}"
 
@@ -375,14 +386,15 @@ def test_api_response_time_metrics():
         "category_code": "electronics.laptop",
         "product_details": {"name": "Timing Test Laptop", "description": "Used for timing tests"}
     }
-    requests.post("http://localhost:8010/events", json=seed_event, timeout=5)
+    cookies = _cookies_for(seed_event["user_id"], test_session)
+    requests.post(f"{BASE_URL}/events", json=seed_event, cookies=cookies, timeout=5)
     time.sleep(2)  # Brief wait; personas not required for timing test
 
     results = {}
 
     # GET /health
     start = time.time()
-    response = requests.get("http://localhost:8010/health", timeout=5)
+    response = requests.get(f"{BASE_URL}/health", timeout=5)
     elapsed_ms = (time.time() - start) * 1000
     assert response.status_code == 200
     results["GET /health"] = elapsed_ms
@@ -390,7 +402,7 @@ def test_api_response_time_metrics():
 
     # POST /events
     start = time.time()
-    response = requests.post("http://localhost:8010/events", json=seed_event, timeout=5)
+    response = requests.post(f"{BASE_URL}/events", json=seed_event, cookies=cookies, timeout=5)
     elapsed_ms = (time.time() - start) * 1000
     assert response.status_code == 200
     results["POST /events"] = elapsed_ms
@@ -398,7 +410,7 @@ def test_api_response_time_metrics():
 
     # GET /personas/{user_session}
     start = time.time()
-    response = requests.get(f"http://localhost:8010/personas/{test_session}", timeout=5)
+    response = requests.get(f"{BASE_URL}/personas/{test_session}", timeout=5)
     elapsed_ms = (time.time() - start) * 1000
     assert response.status_code == 200
     results["GET /personas/{user_session}"] = elapsed_ms
@@ -406,7 +418,7 @@ def test_api_response_time_metrics():
 
     # GET /summary/{user_session} — may 404 if engine hasn't processed yet, that's fine
     start = time.time()
-    response = requests.get(f"http://localhost:8010/summary/{test_session}", timeout=5)
+    response = requests.get(f"{BASE_URL}/summary/{test_session}", timeout=5)
     elapsed_ms = (time.time() - start) * 1000
     assert response.status_code in (200, 404)
     results["GET /summary/{user_session}"] = elapsed_ms
@@ -414,7 +426,7 @@ def test_api_response_time_metrics():
 
     # GET /sessions
     start = time.time()
-    response = requests.get("http://localhost:8010/sessions", timeout=5)
+    response = requests.get(f"{BASE_URL}/sessions", timeout=5)
     elapsed_ms = (time.time() - start) * 1000
     assert response.status_code == 200
     results["GET /sessions"] = elapsed_ms

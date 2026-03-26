@@ -22,7 +22,8 @@ class Reducer:
         host = os.getenv("REDIS_HOST", "localhost")
         password = os.getenv("REDIS_PASSWORD")
         # Connect to Redis server
-        self.REDIS_SERVER = redis.Redis(host=host, password=password, port="6379", decode_responses=True)
+        port = int(os.getenv("REDIS_PORT_HOST", os.getenv("REDIS_PORT", "6379")))
+        self.REDIS_SERVER = redis.Redis(host=host, password=password, port=port, decode_responses=True)
 
         # Test connection
         redis_connection = False
