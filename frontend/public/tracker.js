@@ -236,12 +236,18 @@ console.log("[Tracker] Loaded");
 
 })();
 
+function parseUserSessionCookie() {
+  const match = document.cookie.match(/(?:^|; )user_session=([^;]*)/);
+  if (!match) return { userId: null, sessionId: null };
+  const [userId, sessionId] = decodeURIComponent(match[1]).split(":", 2);
+  return { userId: userId || null, sessionId: sessionId || null };
+}
+
 function sendEventToIngest(event) {
-  const sessionCookie = document.cookie.match(/(?:^|; )session_id=([^;]*)/);
-  const userCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
+  const { userId, sessionId } = parseUserSessionCookie();
   console.log("[Ingest] Sending event:", event.event_type,
-    "| session:", sessionCookie ? sessionCookie[1] : "MISSING",
-    "| user:", userCookie ? userCookie[1] : "MISSING"
+    "| session:", sessionId ?? "MISSING",
+    "| user:", userId ?? "MISSING"
   );
 
   fetch("/api/events", {
@@ -271,34 +277,44 @@ async function checkSessionCookies() {
     return;
   }
 
-  console.log("Checking session cookies...")
+  console.log("Checking session cookies...");
 
   try {
-    const res = await fetch('/api/check-session', {
-      credentials: 'include'
-    });
-    const data = await res.json();
+    const { userId, sessionId } = parseUserSessionCookie();
 
-    const userIdCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
-    const needsNewSession = data.status != "active" || !userIdCookie;
-
-    if (needsNewSession) {
-      const newSessionRes = await fetch('/api/new-session', { method: 'POST', credentials: 'include' });
-      const newSessionData = await newSessionRes.json();
-
-      if (newSessionData.session_id) {
-        localStorage.setItem("user_session", newSessionData.session_id);
+    // Cookie present — validate the session with the backend before doing anything
+    if (userId && sessionId) {
+      const res = await fetch('/api/check-session', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status === 'active') {
+          localStorage.setItem("user_session", sessionId);
+          localStorage.setItem("user_id", userId);
+          console.log("Already have active session cookies - skipping update.");
+          return;
+        }
       }
-      const freshUserIdCookie = document.cookie.match(/(?:^|; )user_id=([^;]*)/);
-      if (freshUserIdCookie) {
-        localStorage.setItem("user_id", decodeURIComponent(freshUserIdCookie[1]));
-      }
-
-      console.log("New session cookies fetched.")
-    } else {
-      localStorage.setItem("user_id", decodeURIComponent(userIdCookie[1]));
-      console.log("Already have active session cookies - skipping update.");
     }
+
+    // Cookie missing or session invalid — create a new one, reusing the existing
+    // user_id from localStorage so the user's history is preserved.
+    const existingUserId = localStorage.getItem("user_id") || userId;
+    const body = existingUserId ? { user_id: parseInt(existingUserId, 10) } : {};
+
+    const newSessionRes = await fetch('/api/new-session', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const newSessionData = await newSessionRes.json();
+
+    // Sync localStorage from the freshly set cookie
+    const fresh = parseUserSessionCookie();
+    if (fresh.sessionId) localStorage.setItem("user_session", fresh.sessionId);
+    if (fresh.userId) localStorage.setItem("user_id", fresh.userId);
+
+    console.log("New session fetched:", newSessionData.session_id);
   } catch (err) {
     console.error("[Tracker] Session check failed:", err);
   }
