@@ -135,6 +135,102 @@ _INTEREST_COLS = [f"interest_{_cat_slug(c)}" for c in _KNOWN_CATEGORIES]
 _PC_INTEREST_COLS = [f"pc_interest_{pc}" for pc in _KNOWN_PRODUCT_CATEGORIES]
 
 
+def _compute_and_cache_cluster_presets(conn) -> dict:
+    """Derive filter presets from cluster affinity data and cache them in Redis.
+
+    Mirrors the logic in engine/main.py::_compute_cluster_filter_presets so the
+    ingest service can re-initialise missing presets without waiting for the
+    engine's 24-hour clustering job to run again.
+    """
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT rule_name, value FROM recommendation_rules")
+            rules = {name: float(val) for name, val in cur.fetchall()}
+    except Exception:
+        rules = {}
+
+    dell_threshold   = rules.get("dell_affinity_threshold",   0.3)
+    high_price       = rules.get("high_price_threshold",      2000.0)
+    low_price        = rules.get("low_price_threshold",       500.0)
+    gaming_threshold = rules.get("gaming_affinity_threshold", 0.4)
+
+    interest_sql = ", ".join(f"AVG(uf.{col}) AS {col}" for col in _INTEREST_COLS)
+
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT
+                uc.cluster_id,
+                AVG(uf.avg_price) AS avg_price,
+                AVG(uf.dell_click_count::float   / NULLIF(uf.total_events::float, 0)) AS dell_affinity,
+                AVG(uf.gaming_click_count::float / NULLIF(uf.total_events::float, 0)) AS gaming_affinity,
+                {interest_sql}
+            FROM user_clusters uc
+            JOIN user_features uf ON uc.user_session = uf.user_session
+            GROUP BY uc.cluster_id
+        """)
+        col_names = [d[0] for d in cur.description]
+        cluster_rows = cur.fetchall()
+
+    cluster_stats = {str(r[0]): dict(zip(col_names, r)) for r in cluster_rows}
+
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT uc.cluster_id, re.product_category, COUNT(*) AS cnt
+            FROM user_clusters uc
+            JOIN raw_events re ON uc.user_session = re.user_session
+            WHERE re.product_category IS NOT NULL
+            GROUP BY uc.cluster_id, re.product_category
+            ORDER BY uc.cluster_id, cnt DESC
+        """)
+        pc_rows = cur.fetchall()
+
+    dominant_category: dict = {}
+    for cluster_id, product_category, _cnt in pc_rows:
+        cid = str(cluster_id)
+        if cid not in dominant_category:
+            dominant_category[cid] = product_category
+
+    presets: Dict[str, Any] = {}
+    for cid, cd in cluster_stats.items():
+        avg_price       = float(cd.get("avg_price")        or 0)
+        dell_affinity   = float(cd.get("dell_affinity")    or 0)
+        gaming_affinity = float(cd.get("gaming_affinity")  or 0)
+
+        cat_scores = [
+            (cat, float(cd.get(f"interest_{_cat_slug(cat)}") or 0))
+            for cat in _KNOWN_CATEGORIES
+        ]
+        cat_scores.sort(key=lambda x: x[1], reverse=True)
+        top_category = cat_scores[0][0] if cat_scores and cat_scores[0][1] > 0 else "all"
+
+        product_category = "gaming" if gaming_affinity > gaming_threshold else dominant_category.get(cid, "consumer")
+        top_brand        = "dell"   if dell_affinity   > dell_threshold   else "all"
+
+        if avg_price > high_price:
+            sort_order = "price-desc"
+        elif 0 < avg_price < low_price:
+            sort_order = "price-asc"
+        else:
+            sort_order = "default"
+
+        preset = {
+            "productCategory": product_category,
+            "categoryCode":    top_category,
+            "brand":           top_brand,
+            "sortOrder":       sort_order,
+        }
+        presets[cid] = preset
+
+        if redis_client:
+            try:
+                redis_client.set(f"cluster_filters:{cid}", json.dumps(preset))
+            except Exception as e:
+                logger.warning("Failed to cache preset for cluster %s: %s", cid, e)
+
+    logger.info("Computed and cached filter presets for %d clusters", len(presets))
+    return presets
+
+
 def _compute_cluster_summaries(cur) -> dict:
     """Return per-cluster summaries: top categories, brands, price tier, product categories."""
     # Load baselines for normalisation (used for category-code scoring only)
@@ -569,6 +665,18 @@ def get_clusters():
                 preset_json = redis_client.get(f"cluster_filters:{cid}")
                 if preset_json:
                     cluster_filters_map[cid] = json.loads(preset_json)
+
+        # If any cluster is missing a preset (e.g. Redis was flushed after restart),
+        # compute them on the fly from the DB so the dashboard never shows stale defaults.
+        missing = [cid for cid in cluster_sizes if cid not in cluster_filters_map]
+        if missing:
+            try:
+                computed = _compute_and_cache_cluster_presets(conn)
+                for cid, preset in computed.items():
+                    if cid not in cluster_filters_map:
+                        cluster_filters_map[cid] = preset
+            except Exception as preset_err:
+                logger.warning("Could not auto-compute cluster presets: %s", preset_err)
 
         return {
             "points": points,
