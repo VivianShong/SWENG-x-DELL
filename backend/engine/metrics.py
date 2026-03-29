@@ -30,3 +30,13 @@ energy_histogram = Histogram(
     "Distribution of cumulative session energy values",
     buckets=[0.1, 0.5, 1, 5, 10, 50, 100, 500]
 )
+
+system_energy_counter = Counter(
+    "system_energy_joules",
+    "Cumulative energy consumed by the system across all sessions"
+)
+
+system_carbon_counter = Counter(
+    "system_carbon_grams",
+    "Cumulative carbon released by the system across all sessions"
+)

@@ -24,6 +24,8 @@ from metrics import (
     session_co2_grams,
     event_counter,
     energy_histogram,
+    system_energy_counter,
+    system_carbon_counter,
 )
 
 # Start Prometheus metrics endpoint
@@ -441,6 +443,9 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         logger.info("Updating Prometheus metrics for session %s, energy=%.4f", user_session, stats["energy_joules_total"])
 
         # Log metrics with Prometheus
+        system_energy_counter.inc(event_energy)
+        system_carbon_counter.inc(event_energy * CO2_PER_JOULE)
+
         session_energy_joules.labels(user_session=user_session).set(
             stats["energy_joules_total"]
         )
