@@ -35,7 +35,39 @@ services:
     ports:
       - 8080:8080
   
+  # Grafana is used for displaying detailed graphs on app performance and energy use
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - '3002:3000'
+    environment:
+    - GF_AUTH_ANONYMOUS_ENABLED=true
+    - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    - GF_AUTH_DISABLE_LOGIN_FORM=true
+    - GF_SECURITY_ALLOW_EMBEDDING=true
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    networks:
+      - context-engine-network 
 
+  # Prometheus is used for monitoring application performance and energy use
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+    ports:
+      - 9090:9090
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prom_data:/prometheus
+    networks:
+      - context-engine-network 
+  
   kafka:
     image: confluentinc/cp-kafka:7.8.0
     hostname: kafka
@@ -154,6 +186,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
+    ports:
+      - "8001:8001"
     networks:
       - context-engine-network
     depends_on:
@@ -171,6 +205,8 @@ volumes:
     driver: local
   kafka_data:
   pgdata:
+  grafana_data: {}
+  prom_data:
 
 networks:
   context-engine-network:

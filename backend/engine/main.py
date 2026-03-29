@@ -17,6 +17,20 @@ import clustering
 from db import EVENT_WEIGHTS, KNOWN_CATEGORIES, _slug, init_schema, insert_raw_events, load_recommendation_rules, upsert_user_features
 from rules_engine import RulesEngine
 
+from prometheus_client import start_http_server
+
+from metrics import (
+    session_energy_joules,
+    session_co2_grams,
+    event_counter,
+    energy_histogram,
+    system_energy_counter,
+    system_carbon_counter,
+)
+
+# Start Prometheus metrics endpoint
+start_http_server(8001)
+
 DEDUP_TTL_SECONDS = 86400  # 24 hours
 
 # Minimum number of events a session must have before it is eligible for
@@ -425,6 +439,25 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         }
         if event.get("user_id") is not None:
             mapping["user_id"] = str(event.get("user_id"))
+
+        logger.info("Updating Prometheus metrics for session %s, energy=%.4f", user_session, stats["energy_joules_total"])
+
+        # Log metrics with Prometheus
+        system_energy_counter.inc(event_energy)
+        system_carbon_counter.inc(event_energy * CO2_PER_JOULE)
+
+        session_energy_joules.labels(user_session=user_session).set(
+            stats["energy_joules_total"]
+        )
+        session_co2_grams.labels(user_session=user_session).set(
+            stats["co2_grams_total"]
+        )
+        event_counter.labels(
+            user_session=user_session,
+            event_type=event_type
+        ).inc()
+        energy_histogram.observe(stats["energy_joules_total"])
+
         redis_client.hset(redis_key, mapping=mapping)
 
         logger.info(

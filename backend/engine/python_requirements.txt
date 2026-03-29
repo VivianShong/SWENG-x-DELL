@@ -17,3 +17,5 @@ requests==2.31.0            # Used by your Mock Script to send data
 # --- Dev/Testing ---
 faker==22.5.1               # Generates fake names/emails for mock script
 pytest==8.0.0               # For running real tests later
+
+prometheus-client==0.24.1   # Used for sending data to Prometheus
