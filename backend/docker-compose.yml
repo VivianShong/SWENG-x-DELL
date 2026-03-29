@@ -35,6 +35,7 @@ services:
     ports:
       - 8080:8080
   
+  # Grafana is used for displaying detailed graphs on app performance and energy use
   grafana:
     image: grafana/grafana:latest
     container_name: grafana
@@ -43,7 +44,11 @@ services:
       - '3002:3000'
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    networks:
+      - context-engine-network 
 
+  # Prometheus is used for monitoring application performance and energy use
   prometheus:
     image: prom/prometheus:latest
     container_name: prometheus
