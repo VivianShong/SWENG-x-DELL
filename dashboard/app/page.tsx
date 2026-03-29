@@ -575,6 +575,14 @@ export default function Dashboard() {
           </div>
         </div>
 
+        <div className="section-card">
+          <div className="section-title">📈 System Carbon & Energy Statistics</div>
+            <div className="section-divider"></div>
+            <iframe src="http://localhost:3002/d-solo/energy-dashboard/user-session-energy?orgId=1&timezone=browser&refresh=10s&theme=light&panelId=panel-1&__feature.dashboardScene=true" width="100%" height="400" frameBorder="0"></iframe>
+            <br></br>
+            <div className="section-divider"></div>
+            <iframe src="http://localhost:3002/d-solo/energy-dashboard/user-session-energy?orgId=1&timezone=browser&refresh=10s&theme=light&panelId=panel-2&__feature.dashboardScene=true" width="100%" height="400" frameBorder="0"></iframe>
+        </div>
         <MiniLineChart title="📈 All Users Energy & CO₂ Trend Over Time" data={allUsersHistory} theme={theme} />
 
         {/* Stat Cards */}
