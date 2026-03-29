@@ -13,6 +13,8 @@ import redis
 import psycopg2
 import dotenv
 
+from prometheus_fastapi_instrumentator import Instrumentator
+
 from recommender import ItemItemRecommender
 
 # Show logs in the Docker console so we can see events coming through
@@ -42,6 +44,9 @@ app = FastAPI()
 
 # Module-level recommender instance — trained lazily from the DB on first use
 _recommender = ItemItemRecommender()
+
+# Instrumentor for Prometheus
+Instrumentator().instrument(app).expose(app)
 
 
 def _train_recommender() -> None:

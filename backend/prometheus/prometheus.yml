@@ -1,0 +1,12 @@
+global:
+  scrape_interval:     10s # Scrape targets every 10 seconds.
+
+scrape_configs:
+  # Scrape ingest service
+  - job_name: "ingest"
+    static_configs:
+      - targets: ["ingest:8000"] 
+  # Scrape engine service
+  - job_name: "engine"
+    static_configs:
+      - targets: ["engine:8001"]
