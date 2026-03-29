@@ -157,21 +157,27 @@ services:
       - kafka
 
 
-  # --- MOCK DATA GENERATOR ---
-  mock-data:
-    build: .
-    container_name: mock-data
+  # --- DATABASE SEED ---
+  db-seed:
+    image: postgres:latest
+    container_name: db-seed
+    volumes:
+      - ./seed.sql:/seed.sql:ro
     environment:
-      INGEST_URL: http://ingest:8000/events
-      MOCK_USERS: ${MOCK_USERS:-5}
-      MOCK_RATE: ${MOCK_RATE:-1.0}
-      MOCK_SEED_EVENTS: ${MOCK_SEED_EVENTS:-0}
-    command: sh -c "python generate_mock_data.py --users $$MOCK_USERS --rate $$MOCK_RATE --seed-events $$MOCK_SEED_EVENTS"
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    command: >
+      sh -c "
+        echo 'Waiting for postgres to be ready...' &&
+        until pg_isready -h postgres -U postgres; do sleep 1; done &&
+        echo 'Seeding database...' &&
+        psql -h postgres -U postgres -d postgres -f /seed.sql &&
+        echo 'Database seeded successfully.'
+      "
     depends_on:
-      - ingest
+      - postgres
     networks:
       - context-engine-network
-    restart: on-failure
+    restart: "no"
 
   # --- ENGINE ---
   engine:
