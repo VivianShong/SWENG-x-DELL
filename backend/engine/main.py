@@ -347,7 +347,7 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
         existing_raw = redis_client.hget(redis_key, "stats")
         stats = json.loads(existing_raw) if existing_raw else _build_empty_stats(event.get("user_id"))
 
-        # Energy cost per event type (Joules). CO2 ratio: 0.05 g/J.
+        # Energy cost per event type (Joules).
         ENERGY_PER_EVENT_TYPE = {
             "page_load":    0.20,   # full page render: JS bundle, CSS, images
             "view":         0.05,   # product page navigation
@@ -356,7 +356,16 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             "buy":          0.04,   # purchase action
             "pagination":   0.05,   # paginate product list (partial re-render)
         }
-        CO2_PER_JOULE = 0.05  # grams of CO2 per Joule
+
+        # CO2 emissions per event type (grams). Mirrors ENERGY_PER_EVENT_TYPE.
+        CO2_PER_EVENT_TYPE = {
+            "page_load":    0.0100,
+            "view":         0.0025,
+            "button_press": 0.0015,
+            "cart":         0.0020,
+            "buy":          0.0020,
+            "pagination":   0.0010,
+        }
 
         # Ensure fields added by energy tracking exist for older Redis entries
         if "category_interest" not in stats:
@@ -370,6 +379,7 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
 
         event_type = event.get("event_type", "view")
         event_energy = ENERGY_PER_EVENT_TYPE.get(event_type, 0.03)
+        event_co2 = CO2_PER_EVENT_TYPE.get(event_type, 0.0015)
         weight = EVENT_WEIGHTS.get(event_type, 1)
 
         stats["total_events"] += 1
@@ -406,7 +416,7 @@ def update_user_stats_in_redis(user_session: str, event: dict, personas: set) ->
             stats["recommendation_off_clicks"] = stats.get("recommendation_off_clicks", 0) + 1
 
         stats["energy_joules_total"] += event_energy
-        stats["co2_grams_total"] += event_energy * CO2_PER_JOULE
+        stats["co2_grams_total"] += event_co2
 
         stats["average_product_price"] = (
             stats["total_product_value_viewed"] / stats["total_events"]

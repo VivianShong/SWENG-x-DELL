@@ -61,7 +61,7 @@ interface Tooltip {
 }
 
 const SVG_W = 620;
-const SVG_H = 460;
+const SVG_H = 400;
 const PAD = 52;
 
 function mapRange(v: number, dMin: number, dMax: number, rMin: number, rMax: number): number {
@@ -314,14 +314,15 @@ function StatSection({ title, items, color, shortLabel = false, theme }: {
 const DEFAULT_FILTERS: ClusterFilters = { productCategory: "all", categoryCode: "all", brand: "all", sortOrder: "default" };
 
 const SORT_OPTIONS = [
-  { value: "default",    label: "Default" },
-  { value: "price-asc",  label: "Price: Low to High" },
+  { value: "default", label: "Default" },
+  { value: "price-asc", label: "Price: Low to High" },
   { value: "price-desc", label: "Price: High to Low" },
   { value: "popularity", label: "Popularity (Most Purchased)" },
 ];
 
 function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string }) {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
+  const [showPcaInfo, setShowPcaInfo] = useState(false);
   const { points, total_users, n_clusters, cluster_sizes, cluster_summaries } = data;
   const clusterIds = Array.from({ length: n_clusters }, (_, i) => i);
 
@@ -365,7 +366,7 @@ function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string
         fetched.forEach((r) => { edits[r.rule_name] = String(r.value); });
         setRuleEdits(edits);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   async function saveRule(ruleName: string) {
@@ -462,17 +463,95 @@ function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string
       </div>
 
       {/* Scatter plot + legend */}
-      <div className="section-card">
-        <div className="section-title">🗺️ PCA Scatter Plot</div>
+      <div className="section-card" style={{ position: "relative" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
+          <div className="section-title" style={{ marginBottom: 0 }}>🗺️ PCA Scatter Plot</div>
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              onClick={() => setShowPcaInfo((prev) => !prev)}
+              aria-label="PCA plot information"
+              title="PCA plot information"
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: "50%",
+                border: "1px solid #d0d8e4",
+                background: "#f8fafc",
+                color: "#4a5568",
+                fontSize: "0.95rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                lineHeight: 1
+              }}
+            >
+              i
+            </button>
+
+            {showPcaInfo && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 40,
+                  right: 0,
+                  width: 320,
+                  background: "#ffffff",
+                  border: "1px solid #d0d8e4",
+                  borderRadius: 12,
+                  boxShadow: "0 12px 28px rgba(0,0,0,0.12)",
+                  padding: "14px 16px",
+                  maxHeight: 260,
+                  overflowY: "auto",
+                  zIndex: 20
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#0d1b2a", marginBottom: 8 }}>
+                  What this plot shows
+                </div>
+                <div style={{ fontSize: "0.84rem", color: "#4a5568", lineHeight: 1.6, marginBottom: 12 }}>
+                  <div style={{ marginBottom: 10 }}>
+                    This PCA scatter plot shows how user sessions are grouped based on behavioural similarity after many behavioural features are reduced down to two principal components for visualisation.
+                  </div>
+                  <div style={{ marginBottom: 10 }}>
+                    Each dot represents one user session, and the colour indicates which cluster that session belongs to.
+                  </div>
+                  <div>
+                    Sessions that appear closer together are more similar in their overall behaviour, while sessions that are farther apart are more distinct.
+                  </div>
+                </div>
+
+                <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#0d1b2a", marginBottom: 8 }}>
+                  Why it is shown
+                </div>
+                <div style={{ fontSize: "0.84rem", color: "#4a5568", lineHeight: 1.6 }}>
+                  <div style={{ marginBottom: 10 }}>
+                    It is displayed here to give a quick visual overview of how well the clustering model is separating different types of user behaviour rather than only showing the cluster labels in a table.
+                  </div>
+                  <div style={{ marginBottom: 10 }}>
+                    This is important because it helps you spot whether clusters are tightly grouped, overlapping, isolated, or unevenly distributed, which can indicate whether the segmentation is meaningful and reliable.
+                  </div>
+                  <div>
+                    It is used to interpret cluster quality, compare behavioural groups, identify unusual or outlier sessions, and support decisions such as naming clusters, reviewing filters, and understanding how distinct each user segment really is.
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
         <div className="section-divider"></div>
 
-        <div className="d-flex flex-column flex-lg-row gap-4 align-items-start">
+        <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
           {/* SVG */}
           <div style={{ background: svgBg, border: `1px solid ${cardBorder}`, borderRadius: 12, padding: 8, flexShrink: 0 }}>
             <svg
-              width={SVG_W}
+              width="100%"
               height={SVG_H}
-              style={{ display: "block", overflow: "visible" }}
+              viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+              preserveAspectRatio="xMidYMid meet"
+              style={{ display: "block", overflow: "visible", width: "100%", height: "auto" }}
               onMouseLeave={() => setTooltip(null)}
             >
               {/* Grid */}
@@ -550,43 +629,46 @@ function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string
           </div>
 
           {/* Legend + summaries */}
-          <div style={{ minWidth: 260, flex: 1 }}>
+          <div style={{ width: "100%", maxWidth: 980, margin: "0 auto" }}>
             <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1.4px", color: "#0076CE", fontWeight: 600, marginBottom: 14 }}>
               Cluster Breakdown
             </div>
 
-            {clusterIds.map((id) => {
-              const color = CLUSTER_COLORS[id % CLUSTER_COLORS.length];
-              const size = cluster_sizes[String(id)] ?? 0;
-              const pct = total_users > 0 ? Math.round((size / total_users) * 100) : 0;
-              const summary = cluster_summaries[String(id)];
-              return (
-                <div key={id} style={{ marginBottom: 14, border: `1px solid ${cardBorder}`, borderRadius: 10, overflow: "hidden" }}>
-                  {/* Cluster header row */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: panelBg }}>
-                    <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                    <span style={{ fontWeight: 600, color: textPrimary, flex: 1, cursor: "pointer" }} onClick={() => toggleRename(id, summary)}>
-                      {clusterNames[String(id)] || `Cluster ${id}`}
-                    </span>
-                    <div style={{ width: 80, height: 5, background: progressBg, borderRadius: 3, overflow: "hidden" }}>
-                      <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
-                    </div>
-                    <span style={{ color: "#8a97a8", fontSize: "0.8rem", whiteSpace: "nowrap" }}>{size} ({pct}%)</span>
-                  </div>
+            <div style={{ overflowX: "auto", overflowY: "hidden", paddingBottom: 8, width: "100%" }}>
+              <div style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "360px", gap: 14, alignItems: "stretch", width: "max-content" }}>
+                {clusterIds.map((id) => {
+                  const color = CLUSTER_COLORS[id % CLUSTER_COLORS.length];
+                  const size = cluster_sizes[String(id)] ?? 0;
+                  const pct = total_users > 0 ? Math.round((size / total_users) * 100) : 0;
+                  const summary = cluster_summaries[String(id)];
+                  return (
+                    <div key={id} style={{ border: "1px solid #e8ecf0", borderRadius: 10, overflow: "hidden", background: "#ffffff", minWidth: 0, minHeight: 240 }}>
+                      {/* Cluster header row */}
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "#f8fafc" }}>
+                        <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
+                        <span style={{ fontWeight: 600, color: "#0d1b2a", flex: 1, cursor: "pointer" }} onClick={() => toggleRename(id, summary)}>
+                          {clusterNames[String(id)] || `Cluster ${id}`}
+                        </span>
+                        <div style={{ width: 80, height: 5, background: "#e8ecf0", borderRadius: 3, overflow: "hidden" }}>
+                          <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
+                        </div>
+                        <span style={{ color: "#8a97a8", fontSize: "0.8rem", whiteSpace: "nowrap" }}>{size} ({pct}%)</span>
+                      </div>
 
-                  {/* Summary rows */}
-                  {summary && (
-                    <div style={{ padding: "10px 14px", background: cardBg, fontSize: "0.78rem", color: textSecondary, display: "flex", flexDirection: "column", gap: 6 }}>
-                      <SummaryRow label="Top categories" items={summary.top_categories} color={color} theme={theme} />
-                      <SummaryRow label="Top brands" items={summary.top_brands} color={color} theme={theme} />
-                      <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} theme={theme} />
+                      {/* Summary rows */}
+                      {summary && (
+                        <div style={{ padding: "14px 16px", fontSize: "0.78rem", color: "#4a5568", display: "flex", flexDirection: "column", gap: 10 }}>
+                          <SummaryRow label="Top categories" items={summary.top_categories} color={color} theme={theme} />
+                          <SummaryRow label="Top brands" items={summary.top_brands} color={color} theme={theme} />
+                          <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} theme={theme} />
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              );
-            })}
-
-            <div style={{ marginTop: 8, padding: "12px 14px", background: panelBg, borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.78rem", color: textMuted, lineHeight: 1.6 }}>
+                  );
+                })}
+              </div>
+            </div>
+            <div style={{ marginTop: 16, padding: "12px 14px", background: "#f8fafc", borderRadius: 10, borderLeft: "3px solid #0076CE", fontSize: "0.78rem", color: "#6b7a8d", lineHeight: 1.6 }}>
               Scores are normalised by monthly p99 baselines to exclude bot traffic.
             </div>
           </div>
