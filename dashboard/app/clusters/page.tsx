@@ -658,9 +658,9 @@ function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string
                       {/* Summary rows */}
                       {summary && (
                         <div style={{ padding: "14px 16px", fontSize: "0.78rem", color: "#4a5568", display: "flex", flexDirection: "column", gap: 10 }}>
-                          <SummaryRow label="Top categories" items={summary.top_categories} color={color} />
-                          <SummaryRow label="Top brands" items={summary.top_brands} color={color} />
-                          <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} />
+                          <SummaryRow label="Top categories" items={summary.top_categories} color={color} theme={theme} />
+                          <SummaryRow label="Top brands" items={summary.top_brands} color={color} theme={theme} />
+                          <SummaryRow label="Top price tiers" items={summary.top_price_tiers} color={color} theme={theme} />
                         </div>
                       )}
                     </div>
