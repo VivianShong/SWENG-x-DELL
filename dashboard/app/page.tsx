@@ -14,12 +14,16 @@ type HistoryPoint = {
 function MiniLineChart({
   title,
   data,
+  metric = "energy",
+  lineColor,
   energyColor = "#0076CE",
   co2Color = "#22c55e",
   theme = "light",
 }: {
   title: string;
   data: HistoryPoint[];
+  metric?: "energy" | "co2";
+  lineColor?: string;
   energyColor?: string;
   co2Color?: string;
   theme?: string;
@@ -58,6 +62,7 @@ function MiniLineChart({
   };
 
   const isDark = theme === "dark";
+  const resolvedLineColor = lineColor ?? (metric === "energy" ? energyColor : co2Color);
   const svgBg = isDark ? "#0f172a" : "#f8fafc";
   const gridColor = isDark ? "#334155" : "#e2e8f0";
   const axisColor = isDark ? "#475569" : "#b8c4d6";
@@ -261,7 +266,7 @@ function MiniLineChart({
           <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke={axisColor} strokeWidth="1.5" />
           <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke={axisColor} strokeWidth="1.5" />
 
-          <path d={metricPath} fill="none" stroke={lineColor} strokeWidth="3" />
+          <path d={metricPath} fill="none" stroke={resolvedLineColor} strokeWidth="3" />
 
           {safeData.map((d, i) => (
             <g key={`point-${i}`}>
@@ -271,7 +276,7 @@ function MiniLineChart({
                     cx={xFor(i)}
                     cy={yFor(getMetricValue(d))}
                     r="5"
-                    fill={lineColor}
+                    fill={resolvedLineColor}
                   />
                   <circle
                     cx={xFor(i)}

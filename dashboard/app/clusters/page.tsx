@@ -634,24 +634,6 @@ function ClusterContent({ data, theme }: { data: ClustersResponse; theme: string
               Cluster Breakdown
             </div>
 
-            {clusterIds.map((id) => {
-              const color = CLUSTER_COLORS[id % CLUSTER_COLORS.length];
-              const size = cluster_sizes[String(id)] ?? 0;
-              const pct = total_users > 0 ? Math.round((size / total_users) * 100) : 0;
-              const summary = cluster_summaries[String(id)];
-              return (
-                <div key={id} style={{ marginBottom: 14, border: `1px solid ${cardBorder}`, borderRadius: 10, overflow: "hidden" }}>
-                  {/* Cluster header row */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: panelBg }}>
-                    <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: color, flexShrink: 0, display: "inline-block" }} />
-                    <span style={{ fontWeight: 600, color: textPrimary, flex: 1, cursor: "pointer" }} onClick={() => toggleRename(id, summary)}>
-                      {clusterNames[String(id)] || `Cluster ${id}`}
-                    </span>
-                    <div style={{ width: 80, height: 5, background: progressBg, borderRadius: 3, overflow: "hidden" }}>
-                      <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: 3 }} />
-                    </div>
-                    <span style={{ color: "#8a97a8", fontSize: "0.8rem", whiteSpace: "nowrap" }}>{size} ({pct}%)</span>
-                  </div>
             <div style={{ overflowX: "auto", overflowY: "hidden", paddingBottom: 8, width: "100%" }}>
               <div style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "360px", gap: 14, alignItems: "stretch", width: "max-content" }}>
                 {clusterIds.map((id) => {
