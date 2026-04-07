@@ -49,6 +49,9 @@ BATCH_SIZE = 50
 BATCH_TIMEOUT_SECS = 5
 INACTIVITY_FLUSH_SECS = 2  # flush if no new events received for this long
 
+# Average grid carbon intensity: grams of CO₂ per joule of energy consumed
+CO2_PER_JOULE = 0.0005
+
 # ---------------------------------------------------------------------------
 # Connections
 # ---------------------------------------------------------------------------
